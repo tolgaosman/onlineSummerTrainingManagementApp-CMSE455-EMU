@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+stma_data/
+report/demo_data/
+build/
+dist/
+*.spec
+client_settings.json
+admin_settings.json
+submission/

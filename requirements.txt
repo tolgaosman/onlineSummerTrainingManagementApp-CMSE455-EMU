@@ -1,0 +1,9 @@
+# Runtime
+pycryptodome>=3.20      # DES, RSA (OAEP/PSS), SHA-256, PBKDF2, scrypt
+psutil>=5.9             # server health monitoring (optional)
+# Development / report
+pytest>=8
+pyinstaller>=6          # building the .exe files
+python-docx>=1.1        # generating the report
+matplotlib>=3.8         # report diagrams
+pillow>=10              # screenshots
