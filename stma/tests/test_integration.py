@@ -162,7 +162,7 @@ def test_sysadmin_monitoring_without_content(env):
     assert {o["username"] for o in stats["online"]} >= {"alice", "drsmith", "admin"}
     storage = admin.request("ADMIN_STORAGE")
     assert storage["documents"] and "ct_preview" in storage["documents"][0]
-    assert admin.request("ADMIN_VERIFY_LOG")["ok"]
+    assert admin.request("ADMIN_VERIFY_LOG")["intact"]
     admin.close()
 
 
@@ -173,9 +173,15 @@ def test_bruteforce_lockout(env):
     for _ in range(5):
         with pytest.raises(RemoteError, match="invalid"):
             c.request("LOGIN", username="drsmith", password="guess-guess")
-    with pytest.raises(RemoteError, match="locked"):
+    with pytest.raises(RemoteError, match="too many failed logins"):
         c.request("LOGIN", username="drsmith", password="EvaluatorPass1")
-    server.db.set_locked(server.db.get_user("drsmith")["id"], False)
+    assert not server.db.get_user("drsmith")["locked"]     # only this address is blocked
+    admin = Connection("127.0.0.1", server.port, env["root"] / "admin_known.json")
+    admin.connect()
+    admin.request("LOGIN", username="admin", password="AdminPass123")
+    admin.request("ADMIN_LOCK", username="drsmith", locked=False)
+    assert not server.throttle.is_blocked("drsmith")
+    admin.close()
     c.close()
 
 
@@ -247,3 +253,10 @@ def test_audit_log_tamper_evident(env):
     con.close()
     result = server.audit.verify_chain()
     assert not result["ok"] and result["broken_at"] == 3
+    # the Sysadmin console must receive the finding as a result, not as a failed request
+    admin = Connection("127.0.0.1", server.port, env["root"] / "admin_known.json")
+    admin.connect()
+    admin.request("LOGIN", username="admin", password="AdminPass123")
+    reply = admin.request("ADMIN_VERIFY_LOG")
+    assert reply["intact"] is False and reply["broken_at"] == 3
+    admin.close()

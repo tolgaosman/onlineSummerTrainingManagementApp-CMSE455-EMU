@@ -53,7 +53,9 @@ CLOCK_SKEW = 120
 # --------------------------------------------------------------------------
 # Authentication policy
 # --------------------------------------------------------------------------
+# After this many wrong passwords the source address is blocked for that account.
 MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = _env_int("STMA_LOCKOUT_SECONDS", 300)
 MIN_PASSWORD_LENGTH = 8
 USERNAME_PATTERN = r"^[A-Za-z0-9_.\-]{3,32}$"
 

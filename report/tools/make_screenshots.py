@@ -64,6 +64,7 @@ def main():
     time.sleep(2.5)
     try:
         seed()
+        start_up = (DATA / "server_console.txt").read_text("utf-8")
         drv = str(ROOT / "report" / "tools" / "gui_driver.py")
         peer = online("alice", "StudentPass1")          # keep the other side online
         subprocess.run([PY, drv, "client", "drsmith", "EvaluatorPass1", "alice",
@@ -72,6 +73,10 @@ def main():
         peer = online("drsmith", "EvaluatorPass1")
         subprocess.run([PY, drv, "client", "alice", "StudentPass1", "drsmith",
                         str(OUT / "student")], cwd=ROOT, env=env, check=True)
+        peer.close()
+        subprocess.run([PY, drv, "security", "drsmith", "EvaluatorPass1", "alice",
+                        str(OUT / "sec")], cwd=ROOT, env=env, check=True)
+        peer = online("drsmith", "EvaluatorPass1")
         others = [online("alice", "StudentPass1"), online("bob", "StudentPass2")]
         subprocess.run([PY, drv, "admin", "admin", "AdminPass123", "-", str(OUT / "admin")],
                        cwd=ROOT, env=env, check=True)
@@ -81,7 +86,7 @@ def main():
         server.terminate()
         server.wait(10)
         log_file.close()
-    render_text((DATA / "server_console.txt").read_text("utf-8"), OUT / "server_console.png",
+    render_text(start_up, OUT / "server_console.png",
                 "STMA server console (python -m stma.server)")
     tests = subprocess.run([PY, "-m", "pytest", "stma/tests", "-v", "-p", "no:cacheprovider"],
                            cwd=ROOT, capture_output=True, text=True,

@@ -107,15 +107,14 @@ def test_document_tamper_detection(rsa_keys):
     inner2, data2, sig, ver = e2e.open_document(key, iv, ct)
     assert data2 == data and ver == 3 and inner2 == inner
     assert e2e.verify_inner(cu.public_pem(priv), inner2, sig)
-    # flip one ciphertext bit -> decryption garbage or hash/signature failure
+    # flip one ciphertext bit in the middle of the file: it still decrypts (CBC has
+    # no integrity of its own), so the signed SHA-256 is what must expose it
     bad = bytearray(ct)
     bad[len(bad) // 2] ^= 0x01
-    try:
-        inner3, data3, sig3, _ = e2e.open_document(key, iv, bytes(bad))
-        assert cu.sha256_hex(data3) != inner3["sha256"] or \
-            not e2e.verify_inner(cu.public_pem(priv), inner3, sig3)
-    except Exception:
-        pass                                                 # also acceptable: cannot parse
+    inner3, data3, sig3, _ = e2e.open_document(key, iv, bytes(bad))
+    assert data3 != data
+    assert e2e.verify_inner(cu.public_pem(priv), inner3, sig3)      # header is intact...
+    assert cu.sha256_hex(data3) != inner3["sha256"]                 # ...the content is not
 
 
 def test_key_record_rotation_chain(rsa_keys):

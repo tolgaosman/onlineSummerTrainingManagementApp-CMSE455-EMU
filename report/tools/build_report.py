@@ -9,11 +9,14 @@ Hand-made content is read from files, so that rebuilding never loses it:
 Never type these into the .docx itself.
 """
 
+import ast
 import json
 import re
+import textwrap
 from pathlib import Path
 
 from docx import Document
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
@@ -42,9 +45,28 @@ RED = RGBColor(0xC6, 0x28, 0x28)
 BODY_FONT = "Calibri"
 CODE_FONT = "Consolas"
 
+APPENDICES = [
+    ("Source Code of the Common Modules", [
+        "stma/__init__.py", "stma/common/config.py", "stma/common/crypto_utils.py",
+        "stma/common/protocol.py", "stma/common/e2e.py"]),
+    ("Source Code of the STMA Server", [
+        "stma/server/__main__.py", "stma/server/server.py", "stma/server/database.py",
+        "stma/server/audit.py", "stma/server/throttle.py", "stma/server/server_keys.py",
+        "stma/server/monitor.py"]),
+    ("Source Code of the STMA Client", [
+        "stma/client/__main__.py", "stma/client/connection.py", "stma/client/keystore.py",
+        "stma/client/core.py", "stma/client/ui_common.py", "stma/client/gui.py"]),
+    ("Source Code of the Sysadmin Console", [
+        "stma/admin/__main__.py", "stma/admin/admin_console.py"]),
+    ("Source Code of the Tests", [
+        "stma/tests/conftest.py", "stma/tests/test_crypto.py", "stma/tests/test_protocol.py",
+        "stma/tests/test_server_security.py", "stma/tests/test_integration.py"]),
+]
+
 doc = Document()
 fig_no = [0]
 tab_no = [0]
+listing_no = [0]
 
 
 # ==========================================================================
@@ -178,6 +200,13 @@ def table(headers, rows, widths=None, font_size=9, header_fill="1F4E8C", caption
         for row in t.rows:
             for i, w in enumerate(widths):
                 row.cells[i].width = Cm(w)
+    for row in t.rows:                           # a row is never cut by a page break
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))   # repeat header
+    # short tables stay on one page; long ones at least start with a few rows
+    for row in (t.rows[:-1] if len(rows) <= 16 else t.rows[:4]):
+        for cell in row.cells:
+            cell.paragraphs[0].paragraph_format.keep_with_next = True
     doc.add_paragraph().paragraph_format.space_after = Pt(2)
     return t
 
@@ -232,6 +261,67 @@ def code_block(text, size=8.5, fill="F4F6FA"):
         if i < len(lines) - 1:
             r.add_break()
     return p
+
+
+def appendix_of(path):
+    for number, (_, files) in enumerate(APPENDICES, 1):
+        if path in files:
+            return number
+    raise ValueError(f"{path} is not listed in an appendix")
+
+
+def check_names(path, names):
+    """The report must not mention code that does not exist."""
+    source = (ROOT / path).read_text("utf-8")
+    for name in names:
+        if not re.search(rf"(def|class) {name}\b|^\s*{name}\b", source, re.M):
+            raise ValueError(f"{name} not found in {path}")
+
+
+def code_ref(*items):
+    """'Source code' line that points into the appendices: (path, [names])."""
+    parts = []
+    for path, names in items:
+        check_names(path, names)
+        text = f"Appendix {appendix_of(path)}, `{path}`"
+        if names:
+            text += " (" + ", ".join(f"`{n}`" for n in names) + ")"
+        parts.append(text)
+    p = P("**Source code:** " + "; ".join(parts) + ".", size=9.5, color=GREY)
+    return p
+
+
+def excerpt(path, qualname, caption):
+    """Show one function or method, taken from the real source file."""
+    source = (ROOT / path).read_text("utf-8")
+    node = ast.parse(source)
+    for part in qualname.split("."):
+        node = next(n for n in node.body
+                    if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == part)
+    lines = source.split("\n")
+    first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+    listing_no[0] += 1
+    cp = doc.add_paragraph()
+    r = cp.add_run(f"Listing {listing_no[0]}. {caption} (Appendix {appendix_of(path)}, "
+                   f"{path}, {qualname})")
+    r.bold = True
+    r.font.size = Pt(9.5)
+    r.font.color.rgb = NAVY
+    cp.paragraph_format.space_after = Pt(3)
+    cp.paragraph_format.keep_with_next = True
+    code_block(textwrap.dedent("\n".join(lines[first - 1:node.end_lineno])), size=7.8)
+
+
+def new_section(landscape):
+    section = doc.add_section(WD_SECTION.NEW_PAGE)
+    short, long_ = Cm(21.0), Cm(29.7)
+    section.orientation = WD_ORIENT.LANDSCAPE if landscape else WD_ORIENT.PORTRAIT
+    section.page_width, section.page_height = (long_, short) if landscape else (short, long_)
+    section.different_first_page_header_footer = False
+
+
+def two_pc_done():
+    return all((TWO_PC / name).exists() for name, _ in TWO_PC_SHOTS)
 
 
 def page_break():
@@ -303,7 +393,7 @@ def cover():
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     info = json.loads(COVER.read_text("utf-8-sig"))
     team = [m.strip() or "[Name SURNAME – Student No]" for m in info["team"]]
-    rows = [("Team members", "\n".join(team)),
+    rows = [("Prepared by" if len(team) == 1 else "Team members", "\n".join(team)),
             ("Lecturer", info["lecturer"].strip() or "[Lecturer name]"),
             ("Lab assistants", info["lab_assistants"].strip() or "[Lab assistant name(s)]"),
             ("Submission date", "21 December 2026"),
@@ -395,6 +485,9 @@ def s_description():
               "The evaluator reviews the report, gives feedback in the chat and uploads the "
               "**Evaluation Report**, which the student verifies in the same way."])
     H("2.4 Security goals and threat model", 2)
+    J("The server computer, the network and other users are all treated as possible attackers. "
+      "The countermeasures below follow standard practice for hybrid encryption, signatures and "
+      "key management [8], [10].")
     table(["Threat", "Countermeasure in STMA"], [
         ["Eavesdropping on the LAN", "All traffic inside a DES-CBC + HMAC-SHA256 channel; user "
          "content additionally end-to-end DES-encrypted"],
@@ -409,16 +502,22 @@ def s_description():
         ["Man-in-the-middle with a fake server key", "Server key pinned on first use; later keys "
          "accepted only if signed by the previous key (key chain)"],
         ["Server substitutes a user's public key", "Key v1 pinned on first use, v(n+1) must be "
-         "signed by v(n); clients verify the whole chain"],
-        ["Long-term key compromise", "Periodic RSA key rotation, new DES session key per session "
-         "and after every rotation, private keys encrypted at rest"],
-        ["Password guessing", "PBKDF2-HMAC-SHA256 (200 000 iterations, salt), account lock after "
-         "5 failures, generic error messages"],
+         "signed by v(n); clients verify the whole chain. A substitution at the very first "
+         "contact can only be found by comparing fingerprints"],
+        ["Stolen RSA key", "Periodic rotation limits how long a key can sign or receive new "
+         "session keys. Old private keys are kept (encrypted) to read the history, so rotation "
+         "does not protect archived items if the whole key store and password are stolen"],
+        ["Password guessing", "PBKDF2-HMAC-SHA256 with salt; after 5 failures the guessing "
+         "computer is blocked for that account for 5 minutes; generic error messages"],
+        ["Blocking another user on purpose", "The block is per source address, so the owner can "
+         "still log in from their own computer; permanent locks are set only by the Sysadmin"],
         ["Impostor registering as an Evaluator", "A new Evaluator account cannot log in and is "
          "invisible to students until the Sysadmin approves it"],
         ["Privilege abuse", "Server-side role checks (students cannot call Sysadmin functions or "
          "upload evaluation reports)"],
-        ["Log tampering", "Hash-chained audit log with integrity verification"],
+        ["Log tampering", "HMAC hash chain whose key and newest hash are kept outside the "
+         "database: edited, deleted or re-computed entries are detected by somebody who can only "
+         "write to the database"],
     ], widths=[5.5, 11], caption="Threats and countermeasures")
 
 
@@ -426,18 +525,18 @@ def s_tools():
     H("3. Tools and Security Methods Used", 1)
     H("3.1 Programming and development tools", 2)
     table(["Category", "Tool", "Use in STMA"], [
-        ["Programming language", "Python 3.12", "All components (server, clients, console, tests)"],
-        ["Cryptographic library", "PyCryptodome 3.x", "DES, RSA, OAEP, PSS, SHA-256, PBKDF2, "
+        ["Programming language", "Python 3.12 [13]", "All components (server, clients, console, tests)"],
+        ["Cryptographic library", "PyCryptodome 3.x [12]", "DES, RSA, OAEP, PSS, SHA-256, PBKDF2, "
          "scrypt-protected PKCS#8, random numbers"],
         ["GUI toolkit", "Tkinter / ttk", "Client and Sysadmin desktop applications"],
-        ["Database management system", "SQLite 3 (Python sqlite3, WAL mode)", "Users, keys, "
+        ["Database management system", "SQLite 3 (Python sqlite3, WAL mode) [14]", "Users, keys, "
          "sessions, messages, document metadata, audit log"],
         ["Communication", "TCP sockets (socket module)", "Client/server communication over the LAN"],
         ["Synchronization", "threading (Thread, Lock, RLock, Event), queue.Queue",
          "Thread-per-connection server, thread-safe DB access, request/response matching"],
-        ["Monitoring", "psutil", "CPU, memory and thread statistics for the Sysadmin"],
+        ["Monitoring", "psutil [16]", "CPU, memory and thread statistics for the Sysadmin"],
         ["Testing", "pytest", f"{len(test_results())} unit and integration tests"],
-        ["Packaging", "PyInstaller 6", "Stand-alone STMA_Server.exe, STMA_Client.exe, "
+        ["Packaging", "PyInstaller 6 [15]", "Stand-alone STMA_Server.exe, STMA_Client.exe, "
          "STMA_Sysadmin.exe"],
         ["Documentation", "python-docx, matplotlib, Pillow", "Report, diagrams and automated "
          "screenshots"],
@@ -447,26 +546,29 @@ def s_tools():
       "control of the security protocol (handshake, framing, MAC, sequence numbers) and keeps the "
       "project easy to deploy on any computer with Python or with the provided executables.")
     H("3.2 Encryption algorithms", 2)
-    J("**DES (Data Encryption Standard, FIPS 46-3)** is the symmetric cipher required by the "
+    J("**DES (Data Encryption Standard, FIPS 46-3 [1])** is the symmetric cipher required by the "
       "task. DES is a 16-round Feistel cipher with a 64-bit block and a 64-bit key (56 effective "
       "bits + 8 parity bits). STMA uses DES in **CBC mode** with a fresh random 64-bit IV for "
       "every encryption and **PKCS#7 padding**. Keys are generated by a cryptographically secure "
       "random generator and set to odd parity. DES is used in two places: the end-to-end layer "
       "(DES session key shared by student and evaluator) and the transport layer "
       "(per-connection DES key shared by a client and the server).")
-    J("**RSA (PKCS#1 v2.2, RFC 8017)** with 2048-bit moduli is used in two schemes: "
+    J("**RSA (PKCS#1 v2.2, RFC 8017 [3])** with 2048-bit moduli is used in two schemes: "
       "**RSA-OAEP with SHA-256** to encrypt (wrap) DES keys, and **RSA-PSS with SHA-256** for "
       "digital signatures. Each user owns **two separate key pairs** (encryption and signing), "
       "which is good practice because the two schemes should not share a key.")
     H("3.3 Hash functions, MAC and key derivation", 2)
-    bullets(["**SHA-256 (FIPS 180-4)** – document digests, key fingerprints, storage integrity, "
-             "audit-log hash chain, inside PSS/OAEP.",
-             "**HMAC-SHA256 (RFC 2104)** – integrity and authenticity of every transport frame "
-             "(encrypt-then-MAC) and derivation of the transport keys.",
-             "**PBKDF2-HMAC-SHA256 (RFC 8018)** – password storage with a 16-byte random salt and "
-             "200 000 iterations; constant-time comparison.",
-             "**scrypt + AES-128-CBC (PKCS#8)** – encryption of private keys at rest on the client "
-             "computers, protected by the user's password."])
+    bullets(["**SHA-256 (FIPS 180-4 [4])** – document digests, key fingerprints, storage "
+             "integrity, inside PSS/OAEP and HMAC.",
+             "**HMAC-SHA256 (RFC 2104 [5])** – integrity and authenticity of every transport "
+             "frame (encrypt-then-MAC), derivation of the transport keys and the audit-log "
+             "chain.",
+             "**PBKDF2-HMAC-SHA256 (RFC 8018 [6])** – password storage with a 16-byte random "
+             "salt and 200 000 iterations; constant-time comparison. Current OWASP advice is a "
+             "higher iteration count [11]; it can be raised with `STMA_PBKDF2_ITERATIONS`.",
+             "**scrypt [7] + AES-128-CBC (PKCS#8)** – encryption of private keys at rest on the "
+             "client computers, protected by the user's password."])
+    code_ref(("stma/common/crypto_utils.py", ["hash_password", "private_pem", "hmac_sha256"]))
     H("3.4 Distributed-system organisation and communication", 2)
     J("STMA follows the client/server model. The server accepts TCP connections on port 5050 "
       "(configurable) and starts one thread per connection. Messages are JSON objects carried in "
@@ -479,15 +581,17 @@ def s_tools():
     bullets(["Secure transport handshake with server key pinning and key-chain verification.",
              "End-to-end sign-then-encrypt envelopes for messages and documents.",
              "Key directory with versioned public keys and signed rotation chain.",
-             "Account lock-out, role-based authorisation, input validation and size limits.",
-             "Hash-chained audit log; SHA-256 integrity check of stored ciphertext.",
+             "Temporary blocking after failed logins, Sysadmin account lock, role-based "
+             "authorisation, input validation and size limits.",
+             "Keyed hash-chained audit log; SHA-256 integrity check of stored ciphertext.",
              "`threading.RLock` around the SQLite connection, per-channel send locks, "
              "`threading.Event` for clean shutdown, `queue.Queue` for cross-thread hand-over to "
              "the Tkinter main loop."])
     H("3.6 Note on the strength of DES", 2)
     J("DES is required by the assignment and is implemented exactly. However, its 56-bit key is "
       "too short for modern use: exhaustive key search has been practical since 1998, and NIST "
-      "withdrew FIPS 46-3 in 2005. STMA limits the impact by using a **new random DES key per "
+      "withdrew FIPS 46-3 in 2005 [1] and has since restricted even Triple DES [2], [9]. "
+      "STMA limits the impact by using a **new random DES key per "
       "chat session and per connection**, by re-keying after every RSA rotation and after "
       "`SESSION_KEY_LIFETIME`, and by protecting integrity with RSA-PSS and HMAC-SHA256 instead "
       "of relying on DES. Because all DES calls are isolated in `crypto_utils.des_encrypt/"
@@ -497,35 +601,95 @@ def s_tools():
 
 def s_implementation():
     H("4. Implementation of STMA in Python / Windows", 1)
-    J("STMA was developed and tested with **Python 3.12 on Windows 11 Pro**. It uses only "
-      "cross-platform modules, so it also runs on Linux and macOS. The source code is organised "
-      "as one Python package `stma` with four sub-packages:")
-    table(["Package / module", "Responsibility"], [
-        ["`stma/common/config.py`", "All parameters (port, key sizes, rotation intervals, "
-         "limits); overridable with environment variables"],
-        ["`stma/common/crypto_utils.py`", "DES-CBC, RSA key generation, OAEP wrap/unwrap, PSS "
-         "sign/verify, fingerprints, HMAC, PBKDF2"],
-        ["`stma/common/protocol.py`", "Framing, transport-key derivation, `SecureChannel`"],
-        ["`stma/common/e2e.py`", "Key records, session statements, sign-then-encrypt envelopes"],
-        ["`stma/server/server.py`", "`STMAServer` and `ClientHandler`: handshake, request "
-         "handlers, push events, maintenance thread"],
-        ["`stma/server/database.py`", "SQLite schema and data-access methods"],
-        ["`stma/server/audit.py`", "Hash-chained audit log"],
-        ["`stma/server/server_keys.py`", "Server RSA key chain and rotation"],
-        ["`stma/server/monitor.py`", "Counters and psutil statistics"],
-        ["`stma/client/connection.py`", "Client side of handshake, request/response, events"],
-        ["`stma/client/keystore.py`", "Password-protected local private-key store"],
-        ["`stma/client/core.py`", "`ClientCore`: registration, login, rotation, key "
-         "directory, sessions, messages, documents"],
-        ["`stma/client/gui.py`", "Tkinter client (login, register, chat, documents, logs)"],
-        ["`stma/admin/admin_console.py`", "Tkinter Sysadmin dashboard"],
-        ["`stma/tests/*`", "pytest unit and integration tests"],
-    ], widths=[5.5, 11], caption="Source code structure")
-    J("Each component can be started with `python -m stma.server`, `python -m stma.client` and "
-      "`python -m stma.admin`, with the `.bat` files, or with the PyInstaller executables in "
-      "`dist/`. All persistent data is kept in the `stma_data` folder next to the program "
-      "(`STMA_DATA_DIR` changes it): `server/stma.db`, `server/storage/`, `server/keys/` on the "
-      "server computer and `client/<username>/keys/` on each client computer.")
+    J("STMA was developed and tested with **Python 3.12 on Windows 11 Pro** [13]. It uses "
+      "cross-platform modules, but it has not been tested on Linux or macOS.")
+    H("4.1 Package structure", 2)
+    J("The source code is one Python package `stma` with four sub-packages (Table 4). The full "
+      "listings are in Appendices 1–5.")
+    table(["Package / module (Appendix)", "Responsibility"], [
+        [f"`{m}` (A{a})", d] for m, a, d in [
+            ("stma/common/config.py", 1, "All parameters (port, key sizes, rotation intervals, "
+             "limits); overridable with environment variables"),
+            ("stma/common/crypto_utils.py", 1, "DES-CBC, RSA key generation, OAEP wrap/unwrap, "
+             "PSS sign/verify, fingerprints, HMAC, PBKDF2"),
+            ("stma/common/protocol.py", 1, "Framing, transport-key derivation, `SecureChannel`"),
+            ("stma/common/e2e.py", 1, "Key records, session statements, sign-then-encrypt "
+             "envelopes"),
+            ("stma/server/server.py", 2, "`STMAServer` and `ClientHandler`: handshake, request "
+             "handlers, push events, maintenance thread"),
+            ("stma/server/database.py", 2, "SQLite schema and data-access methods"),
+            ("stma/server/audit.py", 2, "Keyed, hash-chained audit log"),
+            ("stma/server/throttle.py", 2, "Temporary block after failed logins"),
+            ("stma/server/server_keys.py", 2, "Server RSA key chain and rotation"),
+            ("stma/server/monitor.py", 2, "Counters and psutil statistics"),
+            ("stma/client/connection.py", 3, "Client side of handshake, request/response, "
+             "events"),
+            ("stma/client/keystore.py", 3, "Password-protected local private-key store"),
+            ("stma/client/core.py", 3, "`ClientCore`: registration, login, rotation, key "
+             "directory, sessions, messages, documents"),
+            ("stma/client/gui.py", 3, "Tkinter client (login, register, chat, documents, logs)"),
+            ("stma/admin/admin_console.py", 4, "Tkinter Sysadmin dashboard"),
+        ]] + [["`stma/tests/*` (A5)", "pytest unit and integration tests"]],
+        widths=[6.3, 10.2], caption="Source code structure")
+
+    H("4.2 Processes and threads", 2)
+    J("The three programs are separate Windows processes. Blocking work (network input, key "
+      "generation, password hashing) is spread over threads (Table 5) so that one slow client "
+      "or one long calculation does not stop the others.")
+    table(["Process", "Threads", "Synchronisation"], [
+        ["Server", "main; accept loop; maintenance loop (every 10 s); one `ClientHandler` thread "
+         "per connection", "`RLock` for the database and the online list, one send lock per "
+         "channel, `Event` for shutdown"],
+        ["Client", "Tk main thread; receiver; event worker; rotation timer; short-lived "
+         "workers for GUI actions", "`queue.Queue` per pending request and for events; "
+         "`RLock` for key and session caches"],
+        ["Sysadmin console", "Tk main thread; receiver; short-lived workers", "results returned "
+         "to Tk through `UiDispatcher`"],
+    ], widths=[3, 7, 6.5], caption="Processes and threads")
+    J("The receiver thread of a client must never wait: handling an event may need a new request "
+      "to the server, whose answer only the receiver can read. Events are therefore put into a "
+      "queue and processed by a second thread. Tkinter may be used only from its main thread, so "
+      "worker threads hand their results to `UiDispatcher`, which polls a queue with `after`.")
+    excerpt("stma/client/ui_common.py", "UiDispatcher.run",
+            "Running blocking work outside the Tk main thread")
+    code_ref(("stma/server/server.py", ["start", "_accept_loop", "_maintenance_loop"]),
+             ("stma/client/connection.py", ["_receiver", "request"]),
+             ("stma/client/core.py", ["_event_worker", "_rotation_loop"]))
+
+    H("4.3 Network communication with sockets", 2)
+    J("The standard `socket` module is used directly. TCP delivers a stream of bytes without "
+      "message boundaries, so every frame starts with its length, and the receiver reads "
+      "exactly that many bytes. Frames larger than `MAX_FRAME_SIZE` are refused before any "
+      "memory is reserved.")
+    excerpt("stma/common/protocol.py", "_recv_exact", "Reading an exact number of bytes")
+    excerpt("stma/common/protocol.py", "recv_frame", "Reading one length-prefixed frame")
+
+    H("4.4 Using the cryptographic library", 2)
+    J("All calls to PyCryptodome [12] are collected in `crypto_utils.py`; the rest of the "
+      "program never touches a cipher object directly. The listings show the DES encryption "
+      "used for all content, the RSA-OAEP wrapping of a DES key and the RSA-PSS signature.")
+    excerpt("stma/common/crypto_utils.py", "des_encrypt", "DES-CBC encryption with a new IV")
+    excerpt("stma/common/crypto_utils.py", "rsa_wrap", "Wrapping a DES key with RSA-OAEP")
+    excerpt("stma/common/crypto_utils.py", "sign", "RSA-PSS signature")
+
+    H("4.5 Windows-specific points", 2)
+    bullets(["**Executables** – PyInstaller [15] builds `STMA_Server.exe` (console), "
+             "`STMA_Client.exe` and `STMA_Sysadmin.exe` (windowed) with `build_exe.bat`; they "
+             "need no Python installation.",
+             "**Start scripts** – the `.bat` files start the GUIs with `pythonw`, which opens no "
+             "console window.",
+             "**Display scaling** – the GUIs call `SetProcessDpiAwareness` through `ctypes` so "
+             "that text stays sharp on high-DPI screens.",
+             "**Data folder** – `stma_data` is created next to the executable (or in the project "
+             "folder); `STMA_DATA_DIR` changes it. It holds `server/stma.db`, `server/storage/` "
+             "and `server/keys/` on the server and `client/<username>/keys/` on a client.",
+             "**Firewall** – Windows Defender Firewall must allow incoming TCP port 5050 on the "
+             "server computer (section 12.2).",
+             "**Health data** – CPU, memory and thread counts come from `psutil` [16]; database "
+             "access uses the built-in `sqlite3` module [14]."])
+    excerpt("stma/common/config.py", "data_root", "Locating the data folder, also in an .exe")
+    code_ref(("stma/client/ui_common.py", ["enable_dpi_awareness"]),
+             ("stma/server/monitor.py", ["Monitor"]))
 
 
 def s_architecture():
@@ -536,20 +700,25 @@ def s_architecture():
       "over a TCP/IP network (LAN, Wi-Fi or a virtual network between virtual machines). The "
       "clients only need the IP address of computer 1; port 5050 has to be allowed in the "
       "server's firewall.")
-    figure(DIAG / "architecture.png", "STMA deployment on separate computers", 16.5)
+    figure(DIAG / "architecture.png", "STMA deployment on separate computers", 15.5)
     H("5.1 Protocol layers", 2)
     J("A request travels through three nested layers (Figure 2). The **transport layer** protects "
       "the whole conversation between one client and the server. The **end-to-end layer** "
       "protects user content between the two clients; the server can route it but cannot open "
       "it. Inside, the **signed package** carries the RSA-PSS signature and the key version used.")
     figure(DIAG / "envelope.png", "Nesting of the security layers", 16)
+    code_ref(("stma/common/protocol.py", ["SecureChannel"]),
+             ("stma/common/e2e.py", ["seal_message", "seal_document"]))
     H("5.2 Secure transport handshake", 2)
     J("Every TCP connection starts with the handshake of Figure 3. The client verifies the "
       "server key against its pinned copy (`known_servers.json`) and the signed key chain, sends "
       "a random 40-byte master secret encrypted with RSA-OAEP, and both sides derive the DES "
       "transport key and HMAC key from it and the two nonces. The first encrypted frame "
       "(`HANDSHAKE_OK`) proves that the server owns the private key.")
-    figure(DIAG / "sequence_handshake.png", "Transport handshake and login", 15)
+    figure(DIAG / "sequence_handshake.png", "Transport handshake and login", 14.5)
+    code_ref(("stma/client/connection.py", ["connect", "_check_server_key", "verify_server_chain"]),
+             ("stma/server/server.py", ["_handshake"]),
+             ("stma/common/protocol.py", ["derive_transport_keys"]))
     H("5.3 Request and event types", 2)
     table(["Direction", "Types"], [
         ["Client → Server (before login)", "`REGISTER`, `LOGIN`, `PING`"],
@@ -563,15 +732,16 @@ def s_architecture():
         ["Server → Client (push events)", "`SESSION_KEY`, `MESSAGE`, `DOCUMENT`, "
          "`KEYS_ROTATED`, `PRESENCE`, `FORCE_ROTATE`, `KICKED`"],
     ], widths=[5, 11.5], caption="Protocol messages")
+    code_ref(("stma/server/server.py", ["_dispatch", "h_open_session", "h_send_document"]))
 
 
 def s_database():
     H("6. Database Structure", 1)
     J("The server uses one SQLite database (`stma.db`, WAL journal mode, foreign keys enabled). "
-      "Figure 4 shows the entity-relationship diagram. Document contents are not stored in the "
+      "Figure 4 shows the entity-relationship diagram [14]. Document contents are not stored in the "
       "database but as files in `storage/` – each file is exactly the DES ciphertext received "
       "from the client; the database keeps its IV, size and SHA-256.")
-    figure(DIAG / "er_diagram.png", "Entity-relationship diagram of the STMA database", 16.5)
+    figure(DIAG / "er_diagram.png", "Entity-relationship diagram of the STMA database", 15)
     table(["Table", "Purpose", "Security-relevant columns"], [
         ["users", "Accounts of students, evaluators and sysadmins", "pwd_hash + salt + "
          "iterations (PBKDF2), approved, locked, failed_attempts"],
@@ -582,11 +752,14 @@ def s_database():
         ["messages", "Encrypted chat messages", "iv, ciphertext (DES-CBC); delivered flag"],
         ["documents", "Metadata of encrypted documents", "storage_path, iv, size, ct_sha256, "
          "doc_type, delivered"],
-        ["audit_log", "Tamper-evident event log", "prev_hash, hash = SHA-256(prev_hash ‖ entry)"],
+        ["audit_log", "Tamper-evident event log", "prev_hash, hash = HMAC-SHA256(K_audit, prev_hash ‖ entry)"],
     ], widths=[2.8, 5.2, 8.5], caption="Database tables")
-    J("No plaintext message, document, file name, password or private key is ever written to the "
-      "database or the storage folder; this is verified automatically by the integration test "
-      "`test_server_stores_only_ciphertext`.")
+    J("The server never receives a private user key or a plaintext DES session key, so none "
+      "can be stored. The integration test `test_server_stores_only_ciphertext` searches the "
+      "database and the storage folder and finds no message text, document content, file name or "
+      "password.")
+    code_ref(("stma/server/database.py", ["Database", "add_session", "add_document"]),
+             ("stma/tests/test_integration.py", ["test_server_stores_only_ciphertext"]))
 
 
 def s_actors():
@@ -610,6 +783,8 @@ def s_actors():
         ["Approve Evaluator accounts", "✖", "✖", "✔"],
         ["Lock / kick users, force rotation", "✖", "✖", "✔"],
     ], widths=[6.5, 3.3, 3.3, 3.4], caption="Permission matrix (enforced by the server)")
+    code_ref(("stma/client/gui.py", ["LoginFrame", "RegisterDialog", "MainFrame"]),
+             ("stma/client/core.py", ["register", "login", "send_document", "fetch_document"]))
     H("7.2 Sysadmin", 2)
     J("The Sysadmin account is created on the server computer (on first start or with "
       "`--create-admin`). Sysadmins cannot register through the client and the client refuses "
@@ -626,6 +801,8 @@ def s_actors():
       "the **Evaluator** role stays *pending*: it cannot log in, students do not see it and no "
       "session can be opened with it until the Sysadmin selects it in the **Users** tab and "
       "clicks **Approve account**. Student accounts are usable immediately.")
+    code_ref(("stma/admin/admin_console.py", ["Dashboard", "approve", "verify_log"]),
+             ("stma/server/server.py", ["h_admin_stats", "h_admin_approve", "h_admin_lock"]))
 
 
 def s_datastructures():
@@ -637,12 +814,14 @@ def s_datastructures():
                "+--------+-------+-------+-------+-------------------+----------------------+")
     J("Each `SecureChannel` object keeps `des_key`, `mac_key`, separate send and receive sequence "
       "counters, the expected direction and a send lock.")
+    code_ref(("stma/common/protocol.py", ["SecureChannel", "send", "recv"]))
     H("8.2 Public-key record (key directory)", 2)
     code_block('record = {"username": "alice", "version": 3,\n'
                '          "enc_pem": "-----BEGIN PUBLIC KEY----- ...",   # RSA-OAEP key\n'
                '          "sig_pem": "-----BEGIN PUBLIC KEY----- ...",   # RSA-PSS key\n'
                '          "created_at": 1795700000.0}\n'
                'record_sig = RSA-PSS(SK_sig[version-1], canonical_json(record))   # v1: self-signed')
+    code_ref(("stma/common/e2e.py", ["key_record", "sign_key_record", "verify_key_record"]))
     H("8.3 Session statement and session row", 2)
     code_block('statement = canonical_json({"session_id": UUID, "initiator": "alice",\n'
                '    "responder": "drsmith", "created_at": t,\n'
@@ -650,6 +829,8 @@ def s_datastructures():
                '    "ver_initiator": 3, "ver_responder": 2})\n'
                'signature = RSA-PSS(SK_sig_alice_v3, statement)\n'
                'W_A = RSA-OAEP(PK_enc_alice_v3, K)     W_B = RSA-OAEP(PK_enc_drsmith_v2, K)')
+    code_ref(("stma/common/e2e.py", ["session_statement"]),
+             ("stma/server/database.py", ["add_session"]))
     H("8.4 Signed message and document packages", 2)
     code_block('inner   = {"kind": "chat", "sender", "receiver", "session_id", "ts", "text"}\n'
                'inner   = {"kind": "document", "sender", "receiver", "session_id", "ts",\n'
@@ -657,6 +838,8 @@ def s_datastructures():
                'package = canonical_json({"h": inner, "sig": RSA-PSS(SK_sig, inner), "sig_ver": v})\n'
                'document package = len(header) [4 B] | header | file bytes\n'
                '(iv, C) = DES-CBC(K_session, package)          -> only (iv, C) reaches the server')
+    code_ref(("stma/common/e2e.py", ["seal_message", "open_message", "seal_document",
+                                     "open_document"]))
     H("8.5 Client-side structures", 2)
     table(["Structure", "Content"], [
         ["`KeyStore` (keys/meta.json, v<n>_enc.pem, v<n>_sig.pem)", "Private keys of every "
@@ -671,6 +854,8 @@ def s_datastructures():
         ["`_pending` dict of `queue.Queue`", "Request id → waiting caller (request/response "
          "matching)"],
     ], widths=[6.5, 10], caption="Client data structures")
+    code_ref(("stma/client/keystore.py", ["KeyStore"]),
+             ("stma/client/core.py", ["PeerKey", "ActiveSession"]))
     H("8.6 Server-side structures", 2)
     table(["Structure", "Content"], [
         ["`_online` dict", "username → `ClientHandler` (thread, channel, user row, IP)"],
@@ -678,8 +863,16 @@ def s_datastructures():
          "in `keys/server_v<n>.pem`"],
         ["`Monitor.counters`", "connections, logins ok/failed, messages, documents, sessions, "
          "rotations, security violations, bytes in/out"],
+        ["`LoginThrottle._state`", "(username, address) → (attempts, blocked until); memory "
+         "only"],
         ["Audit entry", "ts, event, username, ip, details, prev_hash, hash"],
+        ["`keys/audit.key`, `keys/audit.head`", "HMAC key of the audit chain and its newest "
+         "hash, kept outside the database"],
     ], widths=[5, 11.5], caption="Server data structures")
+    code_ref(("stma/server/server.py", ["STMAServer", "register", "push_to"]),
+             ("stma/server/throttle.py", ["LoginThrottle"]),
+             ("stma/server/server_keys.py", ["ServerKeyManager"]),
+             ("stma/server/audit.py", ["AuditLog"]))
 
 
 def s_algorithms():
@@ -697,11 +890,16 @@ def s_algorithms():
                "  approved <- (role != evaluator)      # the Sysadmin approves evaluators\n"
                "LOGIN (server):\n"
                "  if user unknown: compute dummy PBKDF2 (timing); fail with generic message\n"
-               "  if locked: refuse\n"
+               "  if locked (by the Sysadmin): refuse\n"
+               "  attempts[user, address] += 1;  if this address is blocked: refuse\n"
                "  if not ConstantTimeEqual(PBKDF2(password, salt), h):\n"
-               "       failed += 1; if failed >= 5: lock account; fail\n"
+               "       failed += 1; if attempts >= 5: block address for LOCKOUT_SECONDS; fail\n"
+               "  attempts[user, address] <- 0                # correct password\n"
                "  if not approved: refuse              # told only after a correct password\n"
                "  failed <- 0; return role, key version, key age, must_rotate = age >= MAX_KEY_AGE")
+    code_ref(("stma/client/core.py", ["register", "login"]),
+             ("stma/server/server.py", ["h_register", "h_login"]),
+             ("stma/server/throttle.py", ["attempt", "clear"]))
     H("9.2 DES session-key establishment", 2)
     code_block("ENSURE_SESSION(peer):\n"
                "  if active session with peer, younger than SESSION_KEY_LIFETIME and created with my\n"
@@ -714,8 +912,10 @@ def s_algorithms():
                "  stores the row, deactivates older sessions of the pair, pushes SESSION_KEY to peer\n"
                "RECEIVE SESSION_KEY (peer):\n"
                "  verify sigma with the initiator's PKsig of version sig_ver;  K <- OAEP_Decrypt(SKenc, W)")
+    code_ref(("stma/client/core.py", ["_ensure_session", "_session_key"]),
+             ("stma/server/server.py", ["h_open_session"]))
     H("9.3 Sending and receiving a document", 2)
-    figure(DIAG / "sequence_document.png", "Document submission, signing and verification", 15.5)
+    figure(DIAG / "sequence_document.png", "Document submission, signing and verification", 14)
     code_block("SEND_DOCUMENT(peer, file):\n"
                "  S <- ENSURE_SESSION(peer)\n"
                "  inner <- {sender, receiver, S.id, ts, doc_type, filename, size, SHA256(file)}\n"
@@ -729,7 +929,11 @@ def s_algorithms():
                "  check SHA256(file) = hdr.sha256 and size; sender/receiver/session match server data\n"
                "  check key v of sender was valid at the server timestamp (registered <= ts <= expired)\n"
                "  accept only if PSS_Verify(PKsig_sender[v], hdr, sigma)")
+    code_ref(("stma/client/core.py", ["send_document", "fetch_document", "_check_signed"]),
+             ("stma/server/server.py", ["h_send_document", "h_fetch_document"]))
     H("9.4 Periodic RSA key rotation", 2)
+    J("Each key pair is used only for a limited cryptoperiod, as recommended in key management "
+      "guidance [8].")
     figure(DIAG / "key_rotation.png", "RSA key rotation chain", 16)
     code_block("CLIENT rotation thread (every 2 s):\n"
                "  if now - key_birth >= ROTATION_INTERVAL  or  server pushes FORCE_ROTATE:\n"
@@ -747,18 +951,65 @@ def s_algorithms():
                "VERIFY_KEY_CHAIN(peer, keys):\n"
                "  require keys[1] self-signed; for n >= 2 require PSS_Verify(keys[n-1].PKsig, rec_n, sig_n)\n"
                "  compare every version's fingerprint with trusted_peers.json (pin on first use)")
+    code_ref(("stma/client/core.py", ["rotate_keys", "peer_keys"]),
+             ("stma/server/server.py", ["h_rotate_keys", "_maintenance_loop"]),
+             ("stma/server/server_keys.py", ["rotate"]))
     H("9.5 Audit-log hash chain", 2)
-    code_block("LOG(event): prev <- hash of last entry (or 64 zeros)\n"
-               "            h <- SHA256(prev || canonical_json(ts, event, user, ip, details))\n"
-               "VERIFY:     recompute every h in order; first mismatch = tampered entry id")
+    code_block("LOG(event): prev <- head file (64 zeros for an empty log)\n"
+               "            h <- HMAC_SHA256(K_audit, prev || canonical_json(ts, event, user, ip, details))\n"
+               "            store row(prev, h);  head file <- h\n"
+               "VERIFY:     recompute every h in order; first mismatch = tampered entry id\n"
+               "            last h must equal the head file, otherwise newest entries were deleted")
+    J("The key and the head are files on the server, not database rows. Somebody who can only "
+      "write to the database can therefore neither recompute the chain nor remove entries "
+      "unnoticed. Somebody who controls the server's files as well is outside this protection.")
+    code_ref(("stma/server/audit.py", ["log", "verify_chain", "_recover_head"]))
 
 
 def s_code(stats):
     H("10. Description of the Code Developed", 1)
     J("The project contains about {total} lines of Python in {files} modules. The complete, "
       "commented source code is given in the appendices: Appendix 1 – common modules, Appendix 2 "
-      "– server, Appendix 3 – client, Appendix 4 – Sysadmin console, Appendix 5 – tests. The most "
-      "important classes and functions are summarised below.".format(**stats))
+      "– server, Appendix 3 – client, Appendix 4 – Sysadmin console, Appendix 5 – tests. This "
+      "section explains the central parts of each component.".format(**stats))
+
+    H("10.1 Common modules", 2)
+    J("`config.py` collects every parameter. `crypto_utils.py` wraps the library. `e2e.py` "
+      "builds the signed packages, and both sides use `canonical_json` so that the signed bytes "
+      "are identical on every computer. `protocol.py` implements the secure channel. In "
+      "`SecureChannel.recv` the order of the checks matters: the HMAC is verified **before** "
+      "anything is decrypted or interpreted, then the direction (against reflection) and the "
+      "sequence number (against replay), and only then is the frame decrypted.")
+    excerpt("stma/common/protocol.py", "SecureChannel.recv", "Receiving a protected frame")
+
+    H("10.2 Server", 2)
+    J("`STMAServer` accepts connections and keeps the list of online users. Each connection is a "
+      "`ClientHandler` thread that performs the handshake and then reads requests. A request of "
+      "type `SEND_MESSAGE` is handled by the method `h_send_message`; `_dispatch` finds it by "
+      "name and applies the two general rules in one place: nothing except registration, login "
+      "and ping before authentication, and `ADMIN_` requests only for a Sysadmin. A refused "
+      "request raises `RequestError`; malformed data closes the connection and is recorded as a "
+      "protocol violation. Every handler checks that the user takes part in the session or "
+      "document concerned.")
+    excerpt("stma/server/server.py", "ClientHandler._dispatch",
+            "Request dispatch and authorisation")
+
+    H("10.3 Client", 2)
+    J("`ClientCore` contains the complete client logic without any window, so the GUI, the tests "
+      "and the screenshot script use the same code. `Connection` matches replies to requests, "
+      "`KeyStore` keeps the private keys encrypted on disk. A received message or document is "
+      "accepted only after `_check_signed` confirms that it was addressed as the server claims, "
+      "that the signing key version was valid at that time and that the signature is correct.")
+    excerpt("stma/client/core.py", "ClientCore._check_signed", "Verifying a received item")
+
+    H("10.4 Sysadmin console", 2)
+    J("The console is an ordinary client of the server: it logs in with a Sysadmin account and "
+      "uses the `ADMIN_` requests, so it has no direct access to the database or to the files. "
+      "It asks for statistics and new log entries every two seconds in worker threads.")
+    excerpt("stma/admin/admin_console.py", "Dashboard._req", "One asynchronous admin request")
+    excerpt("stma/admin/admin_console.py", "Dashboard.poll_stats", "Periodic monitoring")
+
+    H("10.5 Summary of modules", 2)
     table(["Module (Appendix)", "Lines", "Main classes / functions"], [
         [f"`{m}` ({a})", str(stats['lines'].get(m, '')), d] for m, a, d in [
             ("stma/common/crypto_utils.py", "A1", "`generate_des_key`, `des_encrypt`, "
@@ -774,6 +1025,8 @@ def s_code(stats):
              "`h_<request>` method per request type)"),
             ("stma/server/database.py", "A2", "class `Database` – schema and all SQL access"),
             ("stma/server/audit.py", "A2", "class `AuditLog` (`log`, `entries`, `verify_chain`)"),
+            ("stma/server/throttle.py", "A2", "class `LoginThrottle` (`attempt`, `clear`, "
+             "`is_blocked`)"),
             ("stma/server/server_keys.py", "A2", "class `ServerKeyManager` (load, rotate, chain)"),
             ("stma/client/connection.py", "A3", "class `Connection` (handshake, server pinning, "
              "`request`, receiver thread), `verify_server_chain`"),
@@ -799,9 +1052,9 @@ def s_code(stats):
 
 def s_tests():
     H("11. Tests and Results", 1)
-    J("Testing was done on three levels: automated unit tests of the cryptographic building "
-      "blocks, automated tests of the secure channel against active attacks, and automated "
-      "end-to-end integration tests that start a real server and two clients with **separate "
+    J("Testing was done on four levels: automated unit tests of the cryptographic building "
+      "blocks, of the secure channel against active attacks and of the server's own protections "
+      "(audit log, login throttling), and automated end-to-end integration tests that start a real server and two clients with **separate "
       "data folders** (each simulating a separate computer) communicating over TCP. In addition, "
       "the GUIs were exercised in a full demonstration scenario whose screenshots are shown "
       "below.")
@@ -818,7 +1071,8 @@ def s_tests():
         "test_fingerprint_stable": "Fingerprints are stable and distinct",
         "test_password_hashing": "PBKDF2 hashing is salted and verifies correctly",
         "test_message_sign_then_encrypt": "Chat envelope hides text; edited text fails verification",
-        "test_document_tamper_detection": "Flipped ciphertext bit is detected",
+        "test_document_tamper_detection": "A flipped ciphertext bit is exposed by the signed "
+                                          "SHA-256",
         "test_key_record_rotation_chain": "Rotation signature verifies only with the old key",
         "test_roundtrip": "Secure channel delivers messages in order",
         "test_payload_is_encrypted_on_the_wire": "Password not visible in captured frame",
@@ -836,12 +1090,21 @@ def s_tests():
         "test_forged_rotation_rejected": "Key rotation signed by attacker key rejected",
         "test_tampered_storage_detected": "Modified stored ciphertext detected by server",
         "test_sysadmin_monitoring_without_content": "Sysadmin statistics, storage view and log verification",
-        "test_bruteforce_lockout": "Account locked after 5 wrong passwords",
+        "test_bruteforce_lockout": "Source address blocked after 5 wrong passwords; Sysadmin "
+                                   "can unblock",
         "test_evaluator_needs_sysadmin_approval": "Pending evaluator cannot log in or be contacted; "
                                                   "only the Sysadmin can approve",
         "test_sysadmin_user_actions": "Force rotation, disconnect, lock, unlock and server key "
                                       "rotation work",
-        "test_audit_log_tamper_evident": "Editing an audit row breaks the hash chain",
+        "test_audit_log_tamper_evident": "Edited audit row detected and reported to the "
+                                         "Sysadmin",
+        "test_audit_detects_deleted_newest_entries": "Deleting the newest audit rows is detected",
+        "test_audit_chain_cannot_be_recomputed_without_the_key": "A chain recomputed without the "
+                                                                 "key is rejected",
+        "test_audit_recovers_from_an_interrupted_write": "Normal restart after an interrupted "
+                                                         "write is not reported",
+        "test_login_block_is_per_address_and_expires": "Login block affects only the guessing "
+                                                       "address and expires",
     }
     rows = [[i + 1, f"{f}", descr.get(t, t), r] for i, (f, t, r) in enumerate(results)]
     table(["#", "File", "Test – what is checked", "Result"], rows, widths=[0.8, 3.2, 10.7, 1.8],
@@ -849,32 +1112,56 @@ def s_tests():
     figure(SHOTS / "pytest.png", f"Output of the automated test-suite: "
            f"{sum(r == 'PASSED' for _, _, r in results)} tests passed", 16)
     H("11.2 Demonstration scenario", 2)
-    J("The scenario was run with the real server process and the real GUIs (screenshots were "
-      "taken automatically by `report/tools/make_screenshots.py`): two students (alice, bob) and "
-      "two evaluators (drsmith, drlee) register; the Sysadmin approves drsmith while drlee "
-      "stays pending; alice and drsmith chat; alice uploads her "
-      "Summer Training Report; alice's RSA keys are rotated; drsmith verifies the report, replies "
-      "and uploads an Evaluation Report; an attacker tries four wrong logins and a student tries "
-      "to call a Sysadmin function.")
-    figure(SHOTS / "server_console.png", "Server console: start-up, fingerprint and audit events", 15.5)
-    figure(SHOTS / "student_login.png", "Client login window", 14)
-    figure(SHOTS / "evaluator_document.png", "Evaluator: secure chat and verified Summer Training "
-           "Report (signature VALID, SHA-256 shown)", 16)
-    figure(SHOTS / "student_chat.png", "Student: chat history decrypted, every message "
-           "signature-verified", 16)
-    figure(SHOTS / "student_document.png", "Student: Evaluation Report decrypted and verified", 16)
-    figure(SHOTS / "student_securitylog.png", "Student: security log of cryptographic events", 16)
-    figure(SHOTS / "student_keys.png", "Student: Keys tab after a manual RSA key rotation (v3)", 16)
-    figure(SHOTS / "admin_overview.png", "Sysadmin console – overview of server health and traffic", 16)
-    figure(SHOTS / "admin_connections.png", "Sysadmin console – connected clients and IP addresses", 16)
-    figure(SHOTS / "admin_users.png", "Sysadmin console – users, failed logins, key versions and ages", 16)
-    figure(SHOTS / "admin_keys.png", "Sysadmin console – server key chain and client key versions", 16)
-    figure(SHOTS / "admin_storage.png", "Sysadmin console – the storage contains only DES ciphertext", 16)
-    figure(SHOTS / "admin_audit.png", "Sysadmin console – audit log with hash-chain verification", 16)
-    H("11.3 Test on two separate computers", 2)
-    done = all((TWO_PC / name).exists() for name, _ in TWO_PC_SHOTS)
+    J("The scenario was run with the real server process and the real GUIs on one computer, each "
+      "user's keys in the demonstration data folder (screenshots were taken automatically by "
+      "`report/tools/make_screenshots.py`): two students (alice, bob) and two evaluators "
+      "(drsmith, drlee) register; the Sysadmin approves drsmith while drlee stays pending; "
+      "alice and drsmith chat; alice uploads her Summer Training Report; alice's RSA keys are "
+      "rotated; drsmith replies and uploads an Evaluation Report; an attacker tries four wrong "
+      "logins and a student tries to call a Sysadmin function. The pictures follow on the next "
+      "pages (landscape).")
+    new_section(landscape=True)
+
+    def shot(name, caption):
+        figure(SHOTS / f"{name}.png", caption, 23.5 if name.startswith("admin") else 22.5)
+
+    figure(SHOTS / "server_console.png", "Server console: start-up, fingerprint and audit events",
+           20)
+    shot("student_login", "Client login window")
+    shot("evaluator_document", "Evaluator: Summer Training Report downloaded, decrypted and "
+                               "verified (signature VALID, SHA-256 shown)")
+    shot("student_chat", "Student: chat history decrypted, every message signature-verified")
+    shot("student_document", "Student: Evaluation Report decrypted and verified")
+    shot("student_securitylog", "Student: security log of cryptographic events")
+    shot("student_keys", "Student: Keys tab after a manual RSA key rotation")
+    shot("admin_overview", "Sysadmin console – server health and traffic")
+    shot("admin_connections", "Sysadmin console – connected clients and their addresses")
+    shot("admin_users", "Sysadmin console – pending and approved accounts, a temporary login "
+                        "block, key versions and ages")
+    shot("admin_keys", "Sysadmin console – server key v2 signed by v1, and client key versions")
+    shot("admin_storage", "Sysadmin console – the storage contains only DES ciphertext")
+    shot("admin_audit", "Sysadmin console – audit log with successful chain verification")
+
+    page_break()
+    H("11.3 Security scenarios in the running application", 2)
+    J("The following situations were provoked on purpose in the same demonstration.")
+    figure(SHOTS / "sec_register_pending.png",
+           "A new Evaluator account has to wait for approval", 20)
+    shot("sec_login_pending", "Login is refused while the account is pending")
+    shot("sec_login_blocked", "After five wrong passwords even the correct one is refused from "
+                              "that computer")
+    shot("sec_tampered_document", "A stored document was changed on the server: the download is "
+                                  "refused")
+    shot("admin_approve", "The Sysadmin approves the new Evaluator account")
+    shot("admin_audit_tampered", "An audit row was edited in the database: verification reports "
+                                 "the entry")
+
+    new_section(landscape=False)
+    H("11.4 Test on two separate computers", 2)
+    done = two_pc_done()
     # never claim the test was run unless its screenshots are there
-    J(("The same scenario was repeated" if done else "Procedure: repeat the same scenario") +
+    J(("The same scenario was repeated" if done else "Test set-up (screenshots to be added): "
+       "the same scenario") +
       " with the server on computer 1 and the clients on separate computers of the same network "
       "(at least computer 2; the Evaluator may use computer 1 or a third one), using the "
       "server's IP address in the login window and port 5050 opened in the Windows firewall.")
@@ -883,27 +1170,37 @@ def s_tests():
             figure(TWO_PC / name, caption[0].upper() + caption[1:], 16)
         else:
             placeholder(f"INSERT SCREENSHOT {name}: {caption}")
-    H("11.4 Security test summary", 2)
-    table(["Attack / misuse", "Expected", "Observed"], [
-        ["Capture traffic with a sniffer", "Only ciphertext visible", "✔ password/text absent from frames"],
-        ["Modify a frame in transit", "Connection rejected", "✔ HMAC verification failed"],
-        ["Replay a captured frame", "Rejected", "✔ replay detected by sequence number"],
-        ["Modify a stored document file", "Download refused", "✔ storage integrity error"],
-        ["Change a signed document", "Signature invalid", "✔ verification fails"],
-        ["Forge a key rotation", "Rejected", "✔ INVALID key record signature"],
-        ["Student uploads evaluation report", "Rejected", "✔ ACCESS_DENIED in audit log"],
-        ["Student calls admin function", "Rejected", "✔ sysadmin privileges required"],
-        ["Unapproved evaluator logs in", "Rejected", "✔ waiting for Sysadmin approval"],
-        ["Password brute force", "Account locked", "✔ locked after 5 attempts"],
-        ["Edit the audit log in the DB", "Detected", "✔ chain broken at the edited entry"],
-        ["Sysadmin reads documents", "Impossible", "✔ only ciphertext available"],
-    ], widths=[5.5, 4, 7], caption="Security tests")
+    H("11.5 Security test summary", 2)
+    table(["Attack / misuse", "Expected", "Observed", "Checked by"], [
+        ["Look for the password in a captured frame", "Only ciphertext", "✔ not found",
+         "unit test"],
+        ["Modify a frame", "Rejected", "✔ HMAC verification failed", "unit test"],
+        ["Replay a frame", "Rejected", "✔ sequence number", "unit test"],
+        ["Modify a stored document file", "Download refused", "✔ storage integrity error",
+         "test, 11.3"],
+        ["Change a signed document", "Detected", "✔ hash mismatch", "unit test"],
+        ["Forge a key rotation", "Rejected", "✔ invalid key record signature", "test"],
+        ["Student uploads evaluation report", "Rejected", "✔ ACCESS_DENIED in audit log",
+         "test"],
+        ["Student calls admin function", "Rejected", "✔ sysadmin privileges required", "test"],
+        ["Unapproved evaluator logs in", "Rejected", "✔ waiting for approval", "test, 11.3"],
+        ["Password guessing", "Address blocked", "✔ blocked after 5 attempts", "test, 11.3"],
+        ["Owner logs in while a stranger is blocked", "Allowed", "✔ other address unaffected",
+         "unit test"],
+        ["Edit an audit row", "Detected", "✔ reported at the edited entry", "test, 11.3"],
+        ["Delete the newest audit rows", "Detected", "✔ chain head does not match", "unit test"],
+        ["Recompute the audit chain in the database", "Detected", "✔ key not in database",
+         "unit test"],
+        ["Sysadmin reads documents", "Impossible", "✔ only ciphertext available", "test"],
+    ], widths=[5.4, 3.2, 5.4, 2.5], caption="Security tests", font_size=8.5)
+    code_ref(("stma/tests/test_protocol.py", []), ("stma/tests/test_integration.py", []),
+             ("stma/tests/test_server_security.py", []))
 
 
 def s_install():
     H("12. Installation and Usage Instructions", 1)
     H("12.1 Requirements", 2)
-    bullets(["Windows 10/11 (or Linux/macOS) on every computer, all connected to the same network.",
+    bullets(["Windows 10/11 on every computer, all connected to the same network.",
              "Either the executables from `dist/` (no Python needed) or Python 3.10+ with "
              "`pip install pycryptodome psutil` (`install.bat`)."])
     H("12.2 Server computer", 2)
@@ -939,6 +1236,7 @@ def s_install():
         ["STMA_SERVER_ROTATION_INTERVAL", "3600 s", "Server RSA key rotation period"],
         ["STMA_SESSION_LIFETIME", "1800 s", "Maximum lifetime of a DES session key"],
         ["STMA_DATA_DIR", "./stma_data", "Folder for database, storage and key stores"],
+        ["STMA_LOCKOUT_SECONDS", "300 s", "Block after 5 failed logins from one computer"],
         ["STMA_SERVER_KEY_PASS", "–", "Optional passphrase for the server private key"],
     ], widths=[5.5, 2.5, 8.5], caption="Configuration parameters")
     J("To run the automated tests: `python -m pytest stma/tests -v`. To rebuild the executables: "
@@ -947,16 +1245,20 @@ def s_install():
 
 def s_conclusion():
     H("13. Conclusion", 1)
-    J("STMA fulfils all requirements of the term project: Students and Evaluators on separate "
-      "computers chat and exchange Summer Training and Evaluation Reports that are **DES-"
-      "encrypted, digitally signed and stored DES-encrypted**; the **DES session keys are "
-      "exchanged with RSA (OAEP)**; and **RSA keys are rotated periodically** with a verifiable "
-      "signature chain, both for clients and for the server. The Sysadmin can monitor the "
-      "server's health, traffic, users, keys and a tamper-evident audit log without being able "
-      "to read any user content.")
+    done = two_pc_done()
+    J(("STMA fulfils the requirements of the term project: Students and Evaluators on separate "
+       "computers chat and exchange" if done else
+       "STMA implements the security requirements of the term project and is designed for "
+       "separate computers (so far verified with separate data folders on one computer, see "
+       "section 11.4): Students and Evaluators chat and exchange") +
+      " Summer Training and Evaluation Reports that are **DES-encrypted, digitally signed and "
+      "stored DES-encrypted**; the **DES session keys are exchanged with RSA (OAEP)**; and "
+      "**RSA keys are rotated periodically** with a verifiable signature chain, both for clients "
+      "and for the server. The Sysadmin can monitor the server's health, traffic, users, keys "
+      "and a tamper-evident audit log without being able to read any user content.")
     J("Beyond the minimum requirements the system adds a protected transport channel with "
       "replay protection, server and peer key pinning, salted PBKDF2 password storage with "
-      "account lock-out, encrypted private keys at rest, role enforcement on the server and an "
+      "login throttling, encrypted private keys at rest, role enforcement on the server and an "
       f"automated test-suite of {len(test_results())} tests, including active-attack "
       "scenarios.")
     J("**Limitations and future work.** (1) DES was mandated by the task; a production version "
@@ -966,7 +1268,10 @@ def s_conclusion():
       "archived documents remain readable; destroying them (`KeyStore.destroy_version`) would "
       "give stronger forward secrecy at the cost of losing access to old documents. (5) Private "
       "keys are bound to one computer; an encrypted key-export feature would allow using several "
-      "computers.")
+      "computers. (6) The audit log does not protect against somebody who controls the server's "
+      "key files; sending the newest hash to a second machine would. (7) Password guessing from "
+      "many addresses is only slowed per address, and the PBKDF2 iteration count should be "
+      "raised for production use [11].")
 
 
 def s_references():
@@ -1003,25 +1308,9 @@ def s_references():
 
 
 def appendices():
-    groups = [
-        ("Appendix 1. Source Code of the Common Modules", ["stma/__init__.py",
-         "stma/common/config.py", "stma/common/crypto_utils.py", "stma/common/protocol.py",
-         "stma/common/e2e.py"]),
-        ("Appendix 2. Source Code of the STMA Server", ["stma/server/__main__.py",
-         "stma/server/server.py", "stma/server/database.py", "stma/server/audit.py",
-         "stma/server/server_keys.py", "stma/server/monitor.py"]),
-        ("Appendix 3. Source Code of the STMA Client", ["stma/client/__main__.py",
-         "stma/client/connection.py", "stma/client/keystore.py", "stma/client/core.py",
-         "stma/client/ui_common.py", "stma/client/gui.py"]),
-        ("Appendix 4. Source Code of the Sysadmin Console", ["stma/admin/__main__.py",
-         "stma/admin/admin_console.py"]),
-        ("Appendix 5. Source Code of the Tests", ["stma/tests/conftest.py",
-         "stma/tests/test_crypto.py", "stma/tests/test_protocol.py",
-         "stma/tests/test_integration.py"]),
-    ]
-    for title, files in groups:
+    for number, (title, files) in enumerate(APPENDICES, 1):
         page_break()
-        H(title, 1)
+        H(f"Appendix {number}. {title}", 1)
         for f in files:
             H(f, 3)
             code_block((ROOT / f).read_text("utf-8"), size=7.5, fill="F7F8FB")
@@ -1056,6 +1345,16 @@ def main():
     s_install()
     s_conclusion()
     s_references()
+    body = "\n".join(e.text or "" for e in doc.element.body.iter(qn("w:t")))
+    cited = {int(n) for n in re.findall(r"\[(\d{1,2})\]", body.split("\nReferences\n")[0])}
+    listed = set(range(1, 17))
+    if listed - cited:
+        raise ValueError(f"references never cited in the text: {sorted(listed - cited)}")
+    missing = [f for f in (ROOT / "stma").rglob("*.py")
+               if f.stat().st_size and f.name != "__init__.py"
+               and not any(f.relative_to(ROOT).as_posix() in files for _, files in APPENDICES)]
+    if missing:
+        raise ValueError(f"source files missing from the appendices: {missing}")
     appendices()
     doc.save(OUT)
     print("saved", OUT)

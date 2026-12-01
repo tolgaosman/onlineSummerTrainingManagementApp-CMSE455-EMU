@@ -3,13 +3,13 @@
 * Accepts TCP connections from Student/Evaluator clients and the Sysadmin
   console (one thread per connection).
 * Runs the secure transport handshake (RSA-OAEP wrapped DES + HMAC keys).
-* Authenticates users (PBKDF2 password hashes, account lock-out).
+* Authenticates users (PBKDF2 password hashes, temporary block after failed logins).
 * Keeps new Evaluator accounts disabled until a Sysadmin approves them.
 * Acts as public-key directory (versioned, rotation-chain verified keys).
 * Stores and relays END-TO-END encrypted chat messages and documents -
   it never receives any DES session key in plaintext.
 * Forces periodic RSA key rotation (server key and client keys).
-* Writes a hash-chained audit log and exposes monitoring data to Sysadmins.
+* Writes a keyed, hash-chained audit log and exposes monitoring data to Sysadmins.
 """
 
 from __future__ import annotations
@@ -36,6 +36,7 @@ from .audit import AuditLog
 from .database import Database
 from .monitor import Monitor
 from .server_keys import ServerKeyManager
+from .throttle import LoginThrottle
 
 _USERNAME_RE = re.compile(config.USERNAME_PATTERN)
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -253,14 +254,23 @@ class ClientHandler(threading.Thread):
         if user["locked"]:
             srv.audit.log("LOGIN_BLOCKED", username, self.ip, "account locked")
             raise RequestError("account is locked - contact the Sysadmin")
+        wait, attempts = srv.throttle.attempt(username, self.ip)
+        if wait:
+            srv.audit.log("LOGIN_BLOCKED", username, self.ip,
+                          f"too many failed logins, {int(wait) + 1} s left")
+            raise RequestError(f"too many failed logins from this computer - "
+                               f"try again in {int(wait) + 1} seconds")
         if not verify_password(password, user["pwd_hash"], user["salt"], user["iterations"]):
-            n = srv.db.record_login_failure(user["id"], config.MAX_FAILED_LOGINS)
+            n = srv.db.record_login_failure(user["id"])
             srv.monitor.inc("logins_failed")
             srv.audit.log("LOGIN_FAILED", username, self.ip, f"bad password ({n})")
-            if n >= config.MAX_FAILED_LOGINS:
-                srv.audit.log("ACCOUNT_LOCKED", username, self.ip,
-                              f"{n} consecutive failed logins")
+            if attempts >= srv.throttle.max_failures:
+                srv.monitor.inc("security_violations")
+                srv.audit.log("LOGIN_THROTTLED", username, self.ip,
+                              f"{attempts} failed logins, address blocked for "
+                              f"{srv.throttle.block_seconds} s")
             raise RequestError("invalid username or password")
+        srv.throttle.clear(username, self.ip)
         if not user["approved"]:                        # checked only after the password
             srv.audit.log("LOGIN_BLOCKED", username, self.ip, "awaiting Sysadmin approval")
             raise RequestError("account is waiting for Sysadmin approval")
@@ -487,6 +497,7 @@ class ClientHandler(threading.Thread):
             key = db.current_key(u["id"])
             out.append({"username": u["username"], "role": u["role"], "locked": bool(u["locked"]),
                         "approved": bool(u["approved"]),
+                        "blocked": self.server.throttle.is_blocked(u["username"]),
                         "failed_attempts": u["failed_attempts"], "created_at": u["created_at"],
                         "last_login": u["last_login"], "online": self.server.is_online(u["username"]),
                         "key_version": key["version"] if key else None,
@@ -500,7 +511,9 @@ class ClientHandler(threading.Thread):
         result = self.server.audit.verify_chain()
         self.server.audit.log("AUDIT_VERIFIED", self.username, self.ip,
                               f"ok={result['ok']} entries={result['checked']}")
-        return result
+        # not "ok": in a reply that field says whether the REQUEST succeeded
+        return {"intact": result["ok"], "checked": result["checked"],
+                "broken_at": result["broken_at"]}
 
     def h_admin_keys(self, msg):
         srv = self.server
@@ -538,6 +551,8 @@ class ClientHandler(threading.Thread):
         user = self._target_user(msg)
         locked = bool(msg.get("locked", True))
         self.server.db.set_locked(user["id"], locked)
+        if not locked:
+            self.server.throttle.clear(user["username"])
         self.server.audit.log("ACCOUNT_LOCKED" if locked else "ACCOUNT_UNLOCKED",
                               user["username"], self.ip, f"by sysadmin {self.username}")
         if locked:
@@ -589,6 +604,7 @@ class STMAServer:
         self.db = Database(self.data_dir / "stma.db")
         self.audit = AuditLog(self.db, echo)
         self.monitor = Monitor()
+        self.throttle = LoginThrottle()
         self.keys = ServerKeyManager(self.data_dir / "keys")
         self.host, self.port = host, port
         self._online: Dict[str, ClientHandler] = {}

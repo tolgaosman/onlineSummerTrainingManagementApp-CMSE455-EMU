@@ -158,10 +158,14 @@ class RegisterDialog(tk.Toplevel):
         if len(pwd) < config.MIN_PASSWORD_LENGTH:
             messagebox.showerror("Register", "Password must be at least 8 characters.", parent=self)
             return
+        try:
+            host, port = self.login._server()
+        except ValueError:
+            messagebox.showerror("Register", "Port must be a number.", parent=self)
+            return
         self.btn.configure(state="disabled", text="Generating RSA keys…")
         role = self.role.get()
         app = self.login.app
-        host, port = self.login._server()
 
         def work():
             core = self.login._new_core(host, port)
@@ -241,11 +245,13 @@ class MainFrame(ttk.Frame):
                                     style="Panel.TLabel", font=FONT_BOLD)
         self.chat_title.pack(anchor="w")
         self.chat_sub = ttk.Label(center, text="", style="Panel.TLabel", foreground=MUTED)
-        self.chat_sub.pack(anchor="w")
+        self.chat_sub.pack(anchor="w", fill="x")
+        self.chat_sub.bind("<Configure>",
+                           lambda e: e.widget.configure(wraplength=e.width))
         text_frame = ttk.Frame(center, style="Panel.TFrame")
         text_frame.pack(fill="both", expand=True, pady=6)
         self.chat = tk.Text(text_frame, wrap="word", state="disabled", bg="#fbfcfe", fg=TEXT,
-                            font=FONT, relief="flat", padx=10, pady=8, height=20)
+                            font=FONT, relief="flat", padx=10, pady=8, height=20, width=30)
         sb = ttk.Scrollbar(text_frame, command=self.chat.yview)
         self.chat.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -278,8 +284,8 @@ class MainFrame(ttk.Frame):
         self.upload_btn.pack(fill="x")
         self.doc_tree = ttk.Treeview(docs, columns=("type", "from", "date", "status"),
                                      show="headings", selectmode="browse", height=12)
-        for col, text, width in (("type", "Document", 140), ("from", "From", 80),
-                                 ("date", "Date", 120), ("status", "Status", 110)):
+        for col, text, width in (("type", "Document", 140), ("from", "From", 66),
+                                 ("date", "Date", 122), ("status", "Status", 74)):
             self.doc_tree.heading(col, text=text)
             self.doc_tree.column(col, width=width)
         self.doc_tree.tag_configure("verified", foreground=OK)
@@ -288,13 +294,13 @@ class MainFrame(ttk.Frame):
         self.doc_tree.bind("<Double-1>", lambda e: self.download())
         ttk.Button(docs, text="Download · Decrypt · Verify signature · Save…",
                    command=self.download).pack(fill="x")
-        self.doc_info = tk.Text(docs, height=7, wrap="word", font=MONO, bg="#fbfcfe",
+        self.doc_info = tk.Text(docs, height=7, width=40, wrap="word", font=MONO, bg="#fbfcfe",
                                 relief="flat", state="disabled")
         self.doc_info.pack(fill="x", pady=(6, 0))
         right.add(docs, text="Documents")
 
         seclog = ttk.Frame(right, style="Panel.TFrame", padding=8)
-        self.sec_text = tk.Text(seclog, wrap="word", font=MONO, bg="#0f172a", fg="#d1fae5",
+        self.sec_text = tk.Text(seclog, width=40, wrap="word", font=MONO, bg="#0f172a", fg="#d1fae5",
                                 relief="flat", state="disabled")
         self.sec_text.pack(fill="both", expand=True)
         right.add(seclog, text="Security log")

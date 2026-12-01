@@ -1,4 +1,8 @@
-"""Draws the diagrams used in the STMA report (PNG, 200 dpi)."""
+"""Draws the diagrams used in the STMA report (PNG, 200 dpi).
+
+The canvases are 8 inches wide, close to their printed width, so that the text
+stays readable on paper. One canvas unit is 0.1 inch.
+"""
 
 from pathlib import Path
 
@@ -11,262 +15,274 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 OUT = Path(__file__).resolve().parents[1] / "diagrams"
 OUT.mkdir(parents=True, exist_ok=True)
 NAVY, LIGHT, GREEN, ORANGE, GREY, RED = "#1f4e8c", "#e3ecf8", "#1a7f37", "#e07b00", "#6b7280", "#c62828"
+PURPLE, INK = "#7b1fa2", "#1d2433"
 plt.rcParams["font.family"] = "DejaVu Sans"
 
 
 def canvas(w, h):
     fig, ax = plt.subplots(figsize=(w, h))
+    fig.subplots_adjust(0, 0, 1, 1)
     ax.set_xlim(0, w * 10)
     ax.set_ylim(0, h * 10)
     ax.axis("off")
     return fig, ax
 
 
-def box(ax, x, y, w, h, title, lines=(), fc=LIGHT, ec=NAVY, title_color=NAVY, size=9, lw=1.5):
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=1.2",
-                                fc=fc, ec=ec, lw=lw))
-    ax.text(x + w / 2, y + h - 2.2, title, ha="center", va="top", fontsize=size + 1,
+def rect(ax, x, y, w, h, fc, ec, lw=1.4, ls="-", z=1):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.8",
+                                fc=fc, ec=ec, lw=lw, ls=ls, zorder=z))
+
+
+def box(ax, x, y, w, h, title, lines=(), fc=LIGHT, ec=NAVY, title_color=NAVY, size=9):
+    rect(ax, x, y, w, h, fc, ec)
+    ax.text(x + w / 2, y + h - 1.2, title, ha="center", va="top", fontsize=size + 0.5,
             weight="bold", color=title_color)
     for i, ln in enumerate(lines):
-        ax.text(x + w / 2, y + h - 6.5 - i * 3.3, ln, ha="center", va="top", fontsize=size - 1,
-                color="#1d2433")
+        ax.text(x + w / 2, y + h - 4.3 - i * 2.4, ln, ha="center", va="top", fontsize=size - 0.5,
+                color=INK)
 
 
-def arrow(ax, x1, y1, x2, y2, text="", color=NAVY, style="-|>", ls="-", size=8, offset=1.4,
-          both=False):
-    ax.add_patch(FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="<|-|>" if both else style,
-                                 mutation_scale=12, color=color, lw=1.4, ls=ls))
+def arrow(ax, x1, y1, x2, y2, text="", color=NAVY, ls="-", size=8.5, offset=0.5, both=False):
+    ax.add_patch(FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="<|-|>" if both else "-|>",
+                                 mutation_scale=11, color=color, lw=1.3, ls=ls,
+                                 shrinkA=0, shrinkB=0))
     if text:
         ax.text((x1 + x2) / 2, (y1 + y2) / 2 + offset, text, ha="center", va="bottom",
                 fontsize=size, color=color)
 
 
 def save(fig, name):
-    fig.savefig(OUT / name, dpi=200, bbox_inches="tight", facecolor="white")
+    fig.savefig(OUT / name, dpi=200, facecolor="white")
     plt.close(fig)
     print("saved", OUT / name)
 
 
 # --------------------------------------------------------------------------
 def architecture():
-    fig, ax = canvas(13, 8)
-    # server computer
-    ax.add_patch(FancyBboxPatch((40, 22), 50, 52, boxstyle="round,pad=0.02,rounding_size=2",
-                                fc="#f8fafc", ec=GREY, lw=1.2, ls="--"))
-    ax.text(65, 72, "Computer 1 – STMA Server (Windows, Python 3.12)", ha="center", fontsize=9,
+    fig, ax = canvas(8, 8.4)
+    for x, title, lines in (
+            (1, "Computer 2 – Student", ["Tkinter GUI + ClientCore", "private RSA keys stay here",
+                                         "signs, encrypts, verifies"]),
+            (43, "Computer 3 – Evaluator", ["Tkinter GUI + ClientCore",
+                                            "private RSA keys stay here",
+                                            "decrypts, verifies, signs"])):
+        box(ax, x, 69, 36, 13, title, lines)
+    rect(ax, 1, 9, 57, 50, "#f8fafc", GREY, ls="--")
+    ax.text(29.5, 57.5, "Computer 1 – STMA Server", ha="center", va="top", fontsize=9.5,
             weight="bold", color=GREY)
-    box(ax, 44, 52, 42, 17, "STMA Server process  (TCP 0.0.0.0:5050)",
-        ["thread per connection · secure handshake", "authentication · key directory · relay",
-         "key-rotation enforcement · monitoring"])
-    box(ax, 44, 34, 20, 15, "SQLite DB", ["users, public_keys,", "chat_sessions, messages,",
-                                          "documents, audit_log"], fc="#fff7e6", ec=ORANGE,
-        title_color=ORANGE)
-    box(ax, 66, 34, 20, 15, "Encrypted storage", ["storage/<uuid>.bin", "DES ciphertext only",
-                                                  "SHA-256 integrity"], fc="#fff7e6", ec=ORANGE,
-        title_color=ORANGE)
-    box(ax, 44, 24, 42, 8, "Server RSA key chain (v1 → v2 → …)", [], fc="#eef7ee", ec=GREEN,
-        title_color=GREEN)
-    arrow(ax, 54, 52, 54, 49.5, both=True)
-    arrow(ax, 76, 52, 76, 49.5, both=True)
-    # clients
-    box(ax, 2, 50, 30, 22, "Computer 2 – Student client", ["Tkinter GUI + ClientCore",
-                                                          "RSA enc + sig key pairs (local,",
-                                                          "password-encrypted keystore)",
-                                                          "DES encrypt / RSA-PSS sign"])
-    box(ax, 2, 20, 30, 22, "Computer 3 – Evaluator client", ["Tkinter GUI + ClientCore",
-                                                            "RSA enc + sig key pairs (local)",
-                                                            "DES decrypt / verify signature",
-                                                            "uploads Evaluation Report"])
-    box(ax, 98, 36, 30, 22, "Sysadmin console", ["(server PC or Computer 4)",
-                                                 "health · traffic · users", "keys · audit log",
-                                                 "ciphertext only – no content"],
-        fc="#f3e8ff", ec="#7b1fa2", title_color="#7b1fa2")
-    arrow(ax, 32, 61, 44, 61, "TCP/IP LAN", both=True)
-    arrow(ax, 32, 31, 44, 56, "TCP/IP LAN", both=True, offset=-4)
-    arrow(ax, 98, 50, 86, 60, "TCP/IP", both=True, color="#7b1fa2")
-    ax.text(65, 13, "Every TCP connection: RSA-OAEP key exchange → DES-CBC + HMAC-SHA256 secure "
-                    "channel (sequence numbers)", ha="center", fontsize=8.5, color=NAVY)
-    ax.text(65, 8, "Inside it, user content is END-TO-END encrypted: DES session key known only "
-                   "to Student and Evaluator", ha="center", fontsize=8.5, color=GREEN,
-            weight="bold")
-    arrow(ax, 17, 50, 17, 42, color=GREEN, ls="--", both=True)
-    ax.text(18.5, 46, "end-to-end DES\n(relayed by server)", fontsize=7.5, color=GREEN,
-            va="center")
+    box(ax, 4, 39, 51, 13, "STMA Server process  (TCP port 5050)",
+        ["one thread per connection · secure handshake",
+         "login · public-key directory · relay", "key-rotation enforcement · monitoring"])
+    box(ax, 4, 22, 24, 12, "SQLite database", ["users, keys, sessions,", "messages,",
+                                               "audit log"],
+        fc="#fff7e6", ec=ORANGE, title_color=ORANGE)
+    box(ax, 31, 22, 24, 12, "Document storage", ["storage/<uuid>.bin", "DES ciphertext only",
+                                                 "SHA-256 integrity"],
+        fc="#fff7e6", ec=ORANGE, title_color=ORANGE)
+    box(ax, 4, 11.5, 51, 7, "Key files", ["server RSA key chain · audit-log key and head"],
+        fc="#eef7ee", ec=GREEN, title_color=GREEN)
+    arrow(ax, 16, 39, 16, 34, both=True)
+    arrow(ax, 43, 39, 43, 34, both=True)
+    box(ax, 63, 33, 16, 22, "Sysadmin", ["console on", "computer 1 or", "any other", "",
+                                         "sees metadata", "and ciphertext", "only"],
+        fc="#f3e8ff", ec=PURPLE, title_color=PURPLE)
+    arrow(ax, 55, 45.5, 63, 45.5, color=PURPLE, both=True)
+    arrow(ax, 11, 69, 13, 52, both=True)
+    arrow(ax, 61, 69, 45, 52, both=True)
+    ax.text(10, 62.5, "TCP/IP", fontsize=8.5, color=NAVY, ha="right")
+    ax.text(55.5, 62.5, "TCP/IP", fontsize=8.5, color=NAVY, ha="left")
+    arrow(ax, 37, 75.5, 43, 75.5, color=GREEN, ls="--", both=True)
+    ax.text(40, 66, "end-to-end\nDES", fontsize=8.5, color=GREEN, ha="center", va="center")
+    ax.text(40, 5.5, "Every connection: RSA-OAEP key exchange, then DES-CBC + HMAC-SHA256",
+            ha="center", fontsize=8.5, color=NAVY)
+    ax.text(40, 2.2, "User content is also end-to-end encrypted: only the two clients hold the key",
+            ha="center", fontsize=8.5, color=GREEN, weight="bold")
     save(fig, "architecture.png")
 
 
 # --------------------------------------------------------------------------
 def er_diagram():
-    fig, ax = canvas(13, 10)
+    fig, ax = canvas(8, 10)
+    left, right, width = 2, 44, 34
     tables = {
-        "users": (2, 50, ["PK id", "username (unique)", "role", "pwd_hash (PBKDF2)", "salt",
-                          "iterations", "approved", "locked", "failed_attempts",
-                          "created_at", "last_login"]),
-        "public_keys": (2, 1, ["PK id", "FK user_id → users", "version", "enc_pem", "sig_pem",
-                               "enc_fp / sig_fp", "created_at", "registered_at", "expires_at",
-                               "status", "record_sig"]),
-        "chat_sessions": (46, 50, ["PK id (UUID)", "FK initiator_id → users",
-                                   "FK responder_id → users", "wrapped_initiator (RSA-OAEP)",
-                                   "wrapped_responder (RSA-OAEP)", "ver_initiator / ver_responder",
-                                   "signature (RSA-PSS)", "sig_ver", "created_at", "active"]),
-        "messages": (46, 4, ["PK id", "FK session_id → chat_sessions", "FK sender_id → users",
-                             "FK receiver_id → users", "iv", "ciphertext (DES)", "ts",
-                             "delivered"]),
-        "documents": (90, 46, ["PK id", "uuid", "FK session_id → chat_sessions",
-                               "FK sender_id / receiver_id", "doc_type", "storage_path (.bin)",
-                               "iv", "size", "ct_sha256", "ts", "delivered"]),
-        "audit_log": (90, 4, ["PK id", "ts", "event", "username", "ip", "details",
-                              "prev_hash", "hash = SHA256(prev_hash‖entry)"]),
+        "public_keys": (left, 65.4, ["PK id", "FK user_id → users", "version", "enc_pem",
+                                     "sig_pem", "enc_fp / sig_fp", "created_at",
+                                     "registered_at", "expires_at", "status", "record_sig"]),
+        "users": (left, 29, ["PK id", "username (unique)", "role", "pwd_hash (PBKDF2)", "salt",
+                             "iterations", "approved", "locked", "failed_attempts",
+                             "created_at", "last_login"]),
+        "audit_log": (left, 0.5, ["PK id", "ts", "event", "username", "ip", "details",
+                                  "prev_hash", "hash = HMAC(K, prev‖entry)"]),
+        "messages": (right, 70.4, ["PK id", "FK session_id → chat_sessions",
+                                   "FK sender_id → users", "FK receiver_id → users", "iv",
+                                   "ciphertext (DES)", "ts", "delivered"]),
+        "chat_sessions": (right, 36.4, ["PK id (UUID)", "FK initiator_id → users",
+                                        "FK responder_id → users",
+                                        "wrapped_initiator (RSA-OAEP)",
+                                        "wrapped_responder (RSA-OAEP)",
+                                        "ver_initiator / ver_responder", "signature (RSA-PSS)",
+                                        "sig_ver", "created_at", "active"]),
+        "documents": (right, 0.5, ["PK id", "uuid", "FK session_id → chat_sessions",
+                                   "FK sender_id / receiver_id", "doc_type",
+                                   "storage_path (.bin)", "iv", "size", "ct_sha256", "ts",
+                                   "delivered"]),
     }
     for name, (x, y, cols) in tables.items():
-        h = 6 + 3.4 * len(cols)
-        ax.add_patch(FancyBboxPatch((x, y), 36, h, boxstyle="round,pad=0.01,rounding_size=0.8",
-                                    fc="white", ec=NAVY, lw=1.4))
-        ax.add_patch(FancyBboxPatch((x, y + h - 5), 36, 5, boxstyle="round,pad=0.01,rounding_size=0.8",
-                                    fc=NAVY, ec=NAVY))
-        ax.text(x + 18, y + h - 2.5, name, ha="center", va="center", color="white",
-                weight="bold", fontsize=10)
+        h = 4.6 + 2.3 * len(cols)
+        rect(ax, x, y, width, h, "white", NAVY)
+        rect(ax, x, y + h - 3.6, width, 3.6, NAVY, NAVY)
+        ax.text(x + width / 2, y + h - 1.8, name, ha="center", va="center", color="white",
+                weight="bold", fontsize=9.5)
         for i, c in enumerate(cols):
-            color = ORANGE if c.startswith("PK") else GREEN if c.startswith("FK") else "#1d2433"
-            ax.text(x + 1.5, y + h - 8 - i * 3.4, c, fontsize=7.5, va="center", color=color)
-    arrow(ax, 20, 50, 20, 45.5)
-    ax.text(21.5, 47.5, "1 : N", fontsize=8, color=NAVY, va="center")
-    arrow(ax, 38, 70, 46, 70)
-    ax.text(42, 72, "1 : N\n(2 FKs)", fontsize=7.5, color=NAVY, ha="center")
-    arrow(ax, 64, 50, 64, 37.5)
-    ax.text(65.5, 44, "1 : N", fontsize=8, color=NAVY, va="center")
-    arrow(ax, 82, 66, 90, 66)
-    ax.text(86, 67.5, "1 : N", fontsize=8, color=NAVY, ha="center")
-    ax.text(65, 96, "STMA server database (SQLite) – only public keys, wrapped keys, ciphertext "
-                    "and hashes are stored", ha="center", fontsize=10, weight="bold", color=NAVY)
+            color = ORANGE if c.startswith("PK") else GREEN if c.startswith("FK") else INK
+            ax.text(x + 1.2, y + h - 5.4 - i * 2.3, c, fontsize=8.5, va="center", color=color)
+
+    def relation(x1, y1, x2, y2, label, dx, dy):
+        arrow(ax, x1, y1, x2, y2)
+        ax.text((x1 + x2) / 2 + dx, (y1 + y2) / 2 + dy, label, fontsize=8, color=NAVY,
+                ha="center", va="center")
+
+    relation(19, 58.9, 19, 65.4, "1 : N", 4, 0)               # users -> public_keys
+    relation(36, 48, 44, 48, "1 : N", 0, 1.5)                 # users -> chat_sessions
+    relation(61, 64, 61, 70.4, "1 : N", 4, 0)                 # chat_sessions -> messages
+    relation(61, 36.4, 61, 30.4, "1 : N", 4, 0)               # chat_sessions -> documents
+    ax.text(40, 98.2, "STMA server database (SQLite)", ha="center", fontsize=10.5,
+            weight="bold", color=NAVY)
     save(fig, "er_diagram.png")
 
 
 # --------------------------------------------------------------------------
-def sequence(name, title, actors, steps, height=None):
-    def note_h(text):
-        return 3.2 * len(text.split("\n")) + 1.5
-    need = 16 + sum(note_h(st[2]) + 2.5 if st[0] == "note" else 6.5 for st in steps) + 4
-    height = need / 10
-    fig, ax = canvas(13, height)
-    top = height * 10 - 6
-    xs = {a: 14 + i * (102 / (len(actors) - 1)) for i, a in enumerate(actors)}
+def sequence(name, title, actors, steps):
+    def note_height(text):
+        return 2.4 * len(text.split("\n")) + 1.4
+
+    def message_height(text):
+        return 2.3 * len(text.split("\n")) + 2.6
+
+    need = 14 + sum(note_height(s[2]) + 1.6 if s[0] == "note" else message_height(s[2])
+                    for s in steps) + 2
+    fig, ax = canvas(8, need / 10)
+    top = need - 5.5
+    first, last = (17, 63) if len(actors) == 2 else (14, 66)
+    xs = {a: first + i * ((last - first) / (len(actors) - 1)) for i, a in enumerate(actors)}
     for a, x in xs.items():
-        ax.add_patch(FancyBboxPatch((x - 11, top - 5), 22, 6, boxstyle="round,pad=0.02",
-                                    fc=NAVY, ec=NAVY))
-        ax.text(x, top - 2, a, ha="center", va="center", color="white", weight="bold",
+        rect(ax, x - 10, top - 4, 20, 4.5, NAVY, NAVY)
+        ax.text(x, top - 1.8, a, ha="center", va="center", color="white", weight="bold",
                 fontsize=9)
-        ax.plot([x, x], [2, top - 5], color=GREY, lw=1, ls="--", zorder=0)
-    ax.text(65, top + 3, title, ha="center", fontsize=11, weight="bold", color=NAVY)
-    y = top - 10
-    for st in steps:
-        if st[0] == "note":
-            _, actor, text = st
+        ax.plot([x, x], [1, top - 4], color=GREY, lw=1, ls="--", zorder=0)
+    ax.text(40, top + 3, title, ha="center", fontsize=10.5, weight="bold", color=NAVY)
+    y = top - 6
+    for step in steps:
+        if step[0] == "note":
+            _, actor, text = step
             lines = text.split("\n")
-            hh = note_h(text)
-            w = max(len(ln) for ln in lines) * 0.68 + 4
-            x0 = min(max(xs[actor] - w / 2, 1), 129 - w)
-            ax.add_patch(FancyBboxPatch((x0, y - hh + 1.5), w, hh, boxstyle="round,pad=0.3",
-                                        fc="#fff7e6", ec=ORANGE, lw=1, zorder=2))
+            height = note_height(text)
+            width = max(len(ln) for ln in lines) * 0.72 + 2.5
+            x0 = min(max(xs[actor] - width / 2, 0.6), 79.4 - width)
+            rect(ax, x0, y - height, width, height, "#fff7e6", ORANGE, lw=1, z=2)
             for i, ln in enumerate(lines):
-                ax.text(x0 + 2, y - i * 3.2, ln, ha="left", va="top", fontsize=7.3, zorder=3)
-            y -= hh + 2.5
+                ax.text(x0 + 1.2, y - 0.8 - i * 2.4, ln, ha="left", va="top", fontsize=8.5,
+                        zorder=3)
+            y -= height + 1.6
         else:
-            a, b, text, color = st
-            arrow(ax, xs[a], y, xs[b], y, text, color=color, size=7.6, offset=0.6)
-            y -= 6.5
+            a, b, text, color = step
+            line_y = y - 2.3 * len(text.split("\n")) - 0.8
+            arrow(ax, xs[a], line_y, xs[b], line_y, text, color=color, size=8.5, offset=0.4)
+            y -= message_height(text)
     save(fig, name)
 
 
 def document_sequence():
-    S, V, E = "Student client", "STMA Server", "Evaluator client"
+    S, V, E = "Student", "STMA Server", "Evaluator"
     sequence("sequence_document.png", "Document submission, signing and verification",
              [S, V, E], [
-                 ("note", S, "1. load report  →  h = SHA-256(file)\n"
-                             "2. σ = RSA-PSS-sign(SK_sig_student, {sender, receiver,\n"
+                 ("note", S, "1. h = SHA-256(file)\n"
+                             "2. σ = PSS_Sign(SK_sig, {sender, receiver,\n"
                              "    session, ts, doc_type, filename, size, h})"),
-                 (S, V, "GET_KEYS(evaluator)  (verify v1 self-sig + rotation chain, TOFU pin)",
-                  NAVY),
-                 ("note", S, "3. K = random DES key (new session)\n"
-                             "4. W_E = RSA-OAEP(PK_enc_eval, K), W_S = RSA-OAEP(PK_enc_stud, K)\n"
-                             "5. sign session statement with SK_sig_student"),
-                 (S, V, "OPEN_SESSION(W_S, W_E, versions, signature)", NAVY),
-                 (V, E, "SESSION_KEY event (W_E) → verify signature, unwrap K", GREEN),
-                 ("note", S, "6. (iv, C) = DES-CBC(K, header‖σ‖file)"),
-                 (S, V, "SEND_DOCUMENT(session, doc_type, iv, C)", NAVY),
-                 ("note", V, "role check (student → training report)\n"
-                             "store C as storage/<uuid>.bin, SHA-256(C) in DB\n"
-                             "audit: DOCUMENT_STORED (no content)"),
-                 (V, E, "DOCUMENT event (metadata only)", GREEN),
+                 (S, V, "GET_KEYS(evaluator)", NAVY),
+                 ("note", S, "3. verify the key chain, check the pin\n"
+                             "4. K = new random DES session key\n"
+                             "5. W_E = OAEP(PK_enc_E, K)\n"
+                             "    W_S = OAEP(PK_enc_S, K)\n"
+                             "6. sign the session statement"),
+                 (S, V, "OPEN_SESSION\n(W_S, W_E, signature)", NAVY),
+                 (V, E, "SESSION_KEY\nverify, unwrap K", GREEN),
+                 ("note", S, "7. (iv, C) = DES-CBC(K, header ‖ file)"),
+                 (S, V, "SEND_DOCUMENT\n(iv, C)", NAVY),
+                 ("note", V, "check the role (student)\n"
+                             "store C in storage/<uuid>.bin\n"
+                             "save SHA-256(C), write audit log"),
+                 (V, E, "DOCUMENT\n(metadata only)", GREEN),
                  (E, V, "FETCH_DOCUMENT(id)", NAVY),
-                 (V, E, "iv, C   (after SHA-256 storage integrity check)", GREEN),
-                 ("note", E, "7. K = RSA-OAEP-decrypt(SK_enc_eval, W_E)\n"
-                             "8. header‖σ‖file = DES-decrypt(K, iv, C)\n"
-                             "9. check SHA-256(file) = h, sender/receiver/session\n"
-                             "10. RSA-PSS-verify(PK_sig_student v_n, header, σ)\n"
-                             "     → VERIFIED → save decrypted report"),
-             ], height=12)
+                 (V, E, "iv, C (after\nintegrity check)", GREEN),
+                 ("note", E, "8. K = OAEP_Decrypt(SK_enc_E, W_E)\n"
+                             "9. header, file = DES-decrypt(K, iv, C)\n"
+                             "10. check SHA-256(file), names, session\n"
+                             "11. PSS_Verify(PK_sig_S, header, σ)\n"
+                             "→ only then save the report"),
+             ])
 
 
 def handshake_sequence():
     C, V = "Client", "Server"
-    sequence("sequence_handshake.png", "Secure transport handshake (every TCP connection)",
+    sequence("sequence_handshake.png", "Secure transport handshake and login",
              [C, V], [
                  (C, V, "HELLO(version, client_nonce Nc)", NAVY),
-                 (V, C, "SERVER_HELLO(server_nonce Ns, PK_server v_n, key chain v1..v_n)", GREEN),
-                 ("note", C, "verify chain: each key signed by previous\n"
-                             "pinned key (TOFU) must be in the chain\n"
-                             "else warn: possible MITM"),
+                 (V, C, "SERVER_HELLO(server_nonce Ns,\nPK_server v_n, key chain v1..v_n)", GREEN),
+                 ("note", C, "verify: each key signed by previous\n"
+                             "pinned key (TOFU) is in the chain\n"
+                             "otherwise warn: possible MITM"),
                  ("note", C, "M = 40 random bytes\n"
-                             "K_des = HMAC(M, 'DES'‖Nc‖Ns)[0:8]\n"
-                             "K_mac = HMAC(M, 'MAC'‖Nc‖Ns)"),
+                             "K_des = HMAC(M, 'STMA-DES'‖Nc‖Ns)[0:8]\n"
+                             "K_mac = HMAC(M, 'STMA-MAC'‖Nc‖Ns)"),
                  (C, V, "KEY_EXCHANGE(RSA-OAEP(PK_server, M))", NAVY),
-                 ("note", V, "M = RSA-OAEP-decrypt(SK_server)\n"
+                 ("note", V, "M = OAEP_Decrypt(SK_server)\n"
                              "derive the same K_des, K_mac"),
-                 (V, C, "[HANDSHAKE_OK]  – first encrypted + MACed frame", GREEN),
-                 (C, V, "[LOGIN(username, password)]  dir|seq|iv|HMAC|DES(json)", NAVY),
-                 ("note", V, "PBKDF2-HMAC-SHA256(password, salt, 200 000)\n"
-                             "constant-time compare · 5 failures → lock"),
-                 (V, C, "[OK, role, key age, must_rotate]", GREEN),
-             ], height=9)
+                 (V, C, "HANDSHAKE_OK (first encrypted frame)", GREEN),
+                 (C, V, "LOGIN(username, password), encrypted", NAVY),
+                 ("note", V, "PBKDF2-HMAC-SHA256, compare\n"
+                             "5 failures → address blocked"),
+                 (V, C, "OK, role, key age, must_rotate", GREEN),
+             ])
 
 
 def rotation_diagram():
-    fig, ax = canvas(13, 5.5)
-    ax.text(65, 52, "RSA key rotation chain of one user (client keys) – the same idea is used "
-                    "for the server key", ha="center", fontsize=10, weight="bold", color=NAVY)
+    fig, ax = canvas(8, 4.4)
+    ax.text(40, 42, "RSA key rotation chain of one user", ha="center", fontsize=10.5,
+            weight="bold", color=NAVY)
     for i, v in enumerate((1, 2, 3)):
-        x = 4 + i * 42
-        box(ax, x, 18, 34, 26, f"Key version v{v}",
-            [f"PK_enc v{v}  (RSA-OAEP)", f"PK_sig v{v}  (RSA-PSS)", "created_at, registered_at",
-             "expires_at (when v%d arrives)" % (v + 1) if v < 3 else "status: active",
-             "record_sig = Sign(SK_sig v%d, record)" % (v - 1) if v > 1 else
-             "record_sig = self-signed"], fc=LIGHT if v == 3 else "#f1f5f9")
+        x = 1 + i * 28
+        box(ax, x, 20, 22, 18, f"Key version v{v}",
+            [f"PK_enc v{v} (OAEP)", f"PK_sig v{v} (PSS)",
+             "status: expired" if v < 3 else "status: active", "record signed by",
+             "itself" if v == 1 else f"SK_sig v{v - 1}"], fc=LIGHT if v == 3 else "#f1f5f9")
         if i:
-            arrow(ax, x - 8, 31, x, 31, "signs", color=GREEN)
-    ax.text(65, 12, "Rotation: every ROTATION_INTERVAL the client generates new key pairs, signs "
-                    "the new public keys with the OLD signing key", ha="center", fontsize=8.5)
-    ax.text(65, 8, "and sends ROTATE_KEYS. The server verifies the chain, expires the old version, "
-                   "closes active DES sessions and notifies peers.", ha="center", fontsize=8.5)
-    ax.text(65, 3.5, "Peers verify the whole chain from the pinned v1 – the server cannot "
-                     "substitute a key without breaking a signature.", ha="center", fontsize=8.5,
-            color=GREEN, weight="bold")
+            arrow(ax, x - 6, 29, x, 29, "signs", color=GREEN, size=8)
+    for y, text in ((15.5, "Every ROTATION_INTERVAL the client creates new key pairs, signs them "
+                           "with the"),
+                    (12.5, "OLD signing key and sends ROTATE_KEYS. The server verifies, expires "
+                           "the old"),
+                    (9.5, "version, closes the DES sessions and notifies peers.")):
+        ax.text(40, y, text, ha="center", fontsize=8.5)
+    ax.text(40, 4.5, "Peers verify the whole chain, starting from the v1 key pinned at first "
+                     "contact.", ha="center", fontsize=8.5, color=GREEN, weight="bold")
     save(fig, "key_rotation.png")
 
 
 def envelope_diagram():
-    fig, ax = canvas(13, 5)
-    layers = [(2, 4, 126, 40, "TCP frame  [length]", "#f1f5f9", GREY),
-              (6, 7, 118, 30, "Transport layer: dir ‖ seq ‖ IV ‖ HMAC-SHA256 ‖ DES-CBC(K_transport, JSON request)",
-               "#eef2ff", NAVY),
-              (10, 10, 110, 19, "End-to-end layer: IV ‖ DES-CBC(K_session, package)  – server cannot open",
+    fig, ax = canvas(8, 3.2)
+    layers = [(0.5, 1, 79, 30, "TCP frame:  length ‖ …", "#f1f5f9", GREY),
+              (3, 3, 74, 23, "Transport layer:  dir ‖ seq ‖ IV ‖ HMAC ‖ DES-CBC(K_transport, "
+                             "request)", "#eef2ff", NAVY),
+              (6, 5, 68, 15.5, "End-to-end layer:  IV ‖ DES-CBC(K_session, package)",
                "#ecfdf5", GREEN),
-              (14, 12.5, 102, 9, "package = {header, RSA-PSS signature σ, key version} ‖ document bytes",
+              (9, 6.5, 62, 8.5, "package = {header, RSA-PSS signature, key version} ‖ file",
                "#fff7e6", ORANGE)]
     for x, y, w, h, t, fc, ec in layers:
-        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.01,rounding_size=1",
-                                    fc=fc, ec=ec, lw=1.5))
-        ax.text(x + 2, y + h - 2.5, t, fontsize=8.5, color=ec, weight="bold", va="top")
+        rect(ax, x, y, w, h, fc, ec)
+        ax.text(x + 1.5, y + h - 1.4, t, fontsize=8.5, color=ec, weight="bold", va="top")
+    ax.text(40, 9, "the server can route it but cannot open it", ha="center", fontsize=8.5,
+            color=INK)
     save(fig, "envelope.png")
 
 

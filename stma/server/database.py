@@ -5,7 +5,7 @@ The database only ever contains:
   * PUBLIC keys of the users (private keys never leave the client machines),
   * RSA-wrapped DES session keys (unreadable without a client's private key),
   * DES-encrypted chat messages and metadata of DES-encrypted documents,
-  * a hash-chained audit log.
+  * a keyed, hash-chained audit log.
 """
 
 from __future__ import annotations
@@ -157,14 +157,12 @@ class Database:
             return self.query("SELECT * FROM users WHERE role = ? ORDER BY username", (role,))
         return self.query("SELECT * FROM users ORDER BY role, username")
 
-    def record_login_failure(self, user_id: int, max_failures: int) -> int:
+    def record_login_failure(self, user_id: int) -> int:
+        """Count consecutive failures (shown to the Sysadmin)."""
         with self._lock:
             self.execute("UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ?",
                          (user_id,))
-            row = self.get_user_by_id(user_id)
-            if row["failed_attempts"] >= max_failures:
-                self.execute("UPDATE users SET locked = 1 WHERE id = ?", (user_id,))
-            return row["failed_attempts"]
+            return self.get_user_by_id(user_id)["failed_attempts"]
 
     def record_login_success(self, user_id: int) -> None:
         self.execute("UPDATE users SET failed_attempts = 0, last_login = ? WHERE id = ?",

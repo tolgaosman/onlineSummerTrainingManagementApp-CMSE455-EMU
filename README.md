@@ -20,9 +20,9 @@ Additional protections:
 - An encrypted and authenticated transport channel (DES + HMAC-SHA256 + sequence numbers, so replayed or modified frames are rejected).
 - Server key pinning (TOFU).
 - New Evaluator accounts stay disabled until the Sysadmin approves them.
-- Passwords stored as PBKDF2 hashes, and an account locks after 5 failed logins.
+- Passwords stored as PBKDF2 hashes. After 5 failed logins that computer is blocked for the account for 5 minutes; the Sysadmin can lock accounts permanently.
 - Private keys on each client are encrypted with the user's password.
-- A hash-chained, tamper-evident audit log.
+- A tamper-evident audit log (HMAC hash chain with the key kept outside the database).
 - Integrity checks on the stored files.
 
 ## Project layout
@@ -83,6 +83,7 @@ A user's private keys are stored on the computer where they registered (`stma_da
 | `STMA_SERVER_ROTATION_INTERVAL` | 3600 | server RSA key rotation period (s) |
 | `STMA_SESSION_LIFETIME` | 1800 | DES session key lifetime (s) |
 | `STMA_DATA_DIR` | `./stma_data` | folder for DB, storage and key stores |
+| `STMA_LOCKOUT_SECONDS` | 300 | how long a computer is blocked after 5 failed logins |
 | `STMA_SERVER_KEY_PASS` | – | optional passphrase protecting the server's private key |
 
 ## Tests
@@ -91,7 +92,7 @@ A user's private keys are stored on the computer where they registered (`stma_da
 python -m pytest stma/tests -v
 ```
 
-There are 32 tests in three groups:
+There are 36 tests in four groups:
 - **Cryptographic primitives**: DES, RSA-OAEP, RSA-PSS, PBKDF2.
 - **Secure channel**: tampering, replay, reflection and wrong-key attacks are all rejected.
 - **End-to-end integration**: a real server with two clients that use separate data folders, to simulate two computers. These tests check:
@@ -103,8 +104,8 @@ There are 32 tests in three groups:
   - forged key rotations are rejected;
   - tampered storage is detected;
   - Sysadmin monitoring works;
-  - brute-force lock-out works;
-  - the audit log is tamper-evident.
+  - repeated failed logins are blocked.
+- **Server protections**: edited, deleted or re-computed audit entries are detected; the login block is per computer and expires.
 
 ## Report
 

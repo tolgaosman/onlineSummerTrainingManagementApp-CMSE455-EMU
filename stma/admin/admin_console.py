@@ -21,7 +21,7 @@ from ..client.ui_common import (ACCENT, BAD, MONO, MUTED, OK, PANEL, WARN, UiDis
 from ..common import config
 
 SECURITY_EVENTS = {"LOGIN_FAILED", "ACCOUNT_LOCKED", "LOGIN_BLOCKED", "PROTOCOL_VIOLATION",
-                   "ACCESS_DENIED", "STORAGE_TAMPERED", "USER_KICKED"}
+                   "ACCESS_DENIED", "STORAGE_TAMPERED", "USER_KICKED", "LOGIN_THROTTLED"}
 KEY_EVENTS = {"KEY_ROTATED", "SERVER_KEY_ROTATED", "FORCE_ROTATE", "SESSION_ESTABLISHED"}
 
 
@@ -61,8 +61,12 @@ class LoginFrame(ttk.Frame):
         self.btn.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(14, 0))
 
     def login(self) -> None:
+        try:
+            host, port = self.host.get().strip(), int(self.port.get())
+        except ValueError:
+            messagebox.showerror("Login failed", "Port must be a number.", parent=self.app.root)
+            return
         self.btn.configure(state="disabled")
-        host, port = self.host.get().strip(), int(self.port.get())
         user, pwd = self.username.get().strip(), self.password.get()
 
         def work():
@@ -216,9 +220,9 @@ class Dashboard(ttk.Frame):
         ttk.Label(tab, text="Stored documents", style="Panel.TLabel",
                   font=("Segoe UI", 10, "bold")).pack(anchor="w")
         f1, self.doc_tree = make_tree(tab, [
-            ("id", "ID", 40), ("from", "From", 90), ("to", "To", 90), ("type", "Type", 130),
+            ("id", "ID", 40), ("from", "From", 90), ("to", "To", 90), ("type", "Type", 165),
             ("size", "Ciphertext", 80), ("time", "Uploaded", 150),
-            ("hash", "Ciphertext SHA-256", 150), ("ct", "Ciphertext (first bytes, hex)", 420)],
+            ("hash", "Ciphertext SHA-256", 150), ("ct", "Ciphertext (first bytes, hex)", 380)],
             height=8)
         f1.pack(fill="both", expand=True, pady=(2, 10))
         ttk.Label(tab, text="Stored chat messages", style="Panel.TLabel",
@@ -357,7 +361,8 @@ class Dashboard(ttk.Frame):
                 self.user_tree.insert("", "end", iid=u["username"], tags=(tag,), values=(
                     u["username"], u["role"], "yes" if u["online"] else "no",
                     "yes" if u["approved"] else "PENDING",
-                    "LOCKED" if u["locked"] else "no", u["failed_attempts"],
+                    "LOCKED" if u["locked"] else "temporary" if u["blocked"] else "no",
+                    u["failed_attempts"],
                     f"v{u['key_version']}" if u["key_version"] else "-",
                     fmt_duration(u["key_age"]), fmt_time(u["created_at"]),
                     fmt_time(u["last_login"])))
@@ -440,7 +445,7 @@ class Dashboard(ttk.Frame):
 
     def verify_log(self) -> None:
         def done(r):
-            if r["ok"]:
+            if r["intact"]:
                 self.log_result.configure(text=f"✔ hash chain intact ({r['checked']} entries)",
                                           foreground=OK)
             else:
