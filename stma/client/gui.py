@@ -167,13 +167,15 @@ class RegisterDialog(tk.Toplevel):
             core = self.login._new_core(host, port)
             core.connect()
             try:
-                core.register(username, pwd, role)
+                return core.register(username, pwd, role)
             finally:
                 core.close()
 
-        def done(_):
+        def done(approved):
+            next_step = "You can now log in." if approved else \
+                "You can log in after the Sysadmin approves the account."
             messagebox.showinfo("Register", f"Account '{username}' created as "
-                                f"{ROLE_LABEL[role]}. You can now log in.", parent=app.root)
+                                f"{ROLE_LABEL[role]}. {next_step}", parent=app.root)
             self.login.username.set(username)
             self.login.password.set(pwd)
             self.destroy()

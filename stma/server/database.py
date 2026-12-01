@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS users (
     salt            BLOB    NOT NULL,
     iterations      INTEGER NOT NULL,
     locked          INTEGER NOT NULL DEFAULT 0,
+    approved        INTEGER NOT NULL DEFAULT 1,
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     created_at      REAL    NOT NULL,
     last_login      REAL
@@ -138,10 +139,11 @@ class Database:
 
     # ------------------------------------------------------------------ users
     def create_user(self, username: str, role: str, pwd_hash: bytes, salt: bytes,
-                    iterations: int) -> int:
+                    iterations: int, approved: bool = True) -> int:
         cur = self.execute(
-            "INSERT INTO users (username, role, pwd_hash, salt, iterations, created_at) "
-            "VALUES (?,?,?,?,?,?)", (username, role, pwd_hash, salt, iterations, time.time()))
+            "INSERT INTO users (username, role, pwd_hash, salt, iterations, approved, "
+            "created_at) VALUES (?,?,?,?,?,?,?)",
+            (username, role, pwd_hash, salt, iterations, int(approved), time.time()))
         return cur.lastrowid
 
     def get_user(self, username: str) -> Optional[Dict[str, Any]]:
@@ -171,6 +173,9 @@ class Database:
     def set_locked(self, user_id: int, locked: bool) -> None:
         self.execute("UPDATE users SET locked = ?, failed_attempts = 0 WHERE id = ?",
                      (1 if locked else 0, user_id))
+
+    def set_approved(self, user_id: int) -> None:
+        self.execute("UPDATE users SET approved = 1 WHERE id = ?", (user_id,))
 
     # ------------------------------------------------------------ public keys
     def add_public_key(self, user_id: int, version: int, enc_pem: str, sig_pem: str,

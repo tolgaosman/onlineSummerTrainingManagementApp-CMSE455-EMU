@@ -4,6 +4,7 @@
   console (one thread per connection).
 * Runs the secure transport handshake (RSA-OAEP wrapped DES + HMAC keys).
 * Authenticates users (PBKDF2 password hashes, account lock-out).
+* Keeps new Evaluator accounts disabled until a Sysadmin approves them.
 * Acts as public-key directory (versioned, rotation-chain verified keys).
 * Stores and relays END-TO-END encrypted chat messages and documents -
   it never receives any DES session key in plaintext.
@@ -170,7 +171,7 @@ class ClientHandler(threading.Thread):
 
     def _peer(self, username: str) -> Dict[str, Any]:
         peer = self.server.db.get_user(str(username))
-        if not peer or peer["role"] != _opposite_role(self.role):
+        if not peer or not peer["approved"] or peer["role"] != _opposite_role(self.role):
             raise RequestError("unknown peer (students talk to evaluators and vice versa)")
         return peer
 
@@ -227,14 +228,17 @@ class ClientHandler(threading.Thread):
         self._validate_key_record(msg["record"], msg["record_sig"], 1, None)
         pwd_hash, salt, iterations = hash_password(password)
         record = msg["record"]
-        uid = srv.db.create_user(username, role, pwd_hash, salt, iterations)
+        # anybody can reach the server, so the Sysadmin must vouch for an Evaluator
+        approved = role != config.ROLE_EVALUATOR
+        uid = srv.db.create_user(username, role, pwd_hash, salt, iterations, approved)
         srv.db.add_public_key(uid, 1, record["enc_pem"], record["sig_pem"],
                               fingerprint(record["enc_pem"]), fingerprint(record["sig_pem"]),
                               record["created_at"], msg["record_sig"])
         srv.monitor.inc("registrations")
         srv.audit.log("REGISTER", username, self.ip,
-                      f"role={role} key_v1 enc={fingerprint(record['enc_pem'])[:19]}")
-        return {"username": username, "role": role}
+                      f"role={role} key_v1 enc={fingerprint(record['enc_pem'])[:19]}"
+                      f"{'' if approved else ' awaiting approval'}")
+        return {"username": username, "role": role, "approved": approved}
 
     def h_login(self, msg):
         srv = self.server
@@ -257,6 +261,9 @@ class ClientHandler(threading.Thread):
                 srv.audit.log("ACCOUNT_LOCKED", username, self.ip,
                               f"{n} consecutive failed logins")
             raise RequestError("invalid username or password")
+        if not user["approved"]:                        # checked only after the password
+            srv.audit.log("LOGIN_BLOCKED", username, self.ip, "awaiting Sysadmin approval")
+            raise RequestError("account is waiting for Sysadmin approval")
         srv.db.record_login_success(user["id"])
         self.user = srv.db.get_user(username)
         srv.register(self)
@@ -285,6 +292,8 @@ class ClientHandler(threading.Thread):
         unread = db.unread_counts(self.user["id"])
         peers = []
         for u in db.list_users(_opposite_role(self.role)):
+            if not u["approved"]:
+                continue
             key = db.current_key(u["id"])
             peers.append({"username": u["username"], "role": u["role"],
                           "online": self.server.is_online(u["username"]),
@@ -477,6 +486,7 @@ class ClientHandler(threading.Thread):
         for u in db.list_users():
             key = db.current_key(u["id"])
             out.append({"username": u["username"], "role": u["role"], "locked": bool(u["locked"]),
+                        "approved": bool(u["approved"]),
                         "failed_attempts": u["failed_attempts"], "created_at": u["created_at"],
                         "last_login": u["last_login"], "online": self.server.is_online(u["username"]),
                         "key_version": key["version"] if key else None,
@@ -515,7 +525,8 @@ class ClientHandler(threading.Thread):
             messages.append(m)
         return {"documents": docs, "messages": messages}
 
-    def _target(self, msg) -> Dict[str, Any]:
+    # (must not be called `_target`: threading.Thread owns that attribute)
+    def _target_user(self, msg) -> Dict[str, Any]:
         user = self.server.db.get_user(str(msg["username"]))
         if not user:
             raise RequestError("unknown user")
@@ -524,7 +535,7 @@ class ClientHandler(threading.Thread):
         return user
 
     def h_admin_lock(self, msg):
-        user = self._target(msg)
+        user = self._target_user(msg)
         locked = bool(msg.get("locked", True))
         self.server.db.set_locked(user["id"], locked)
         self.server.audit.log("ACCOUNT_LOCKED" if locked else "ACCOUNT_UNLOCKED",
@@ -533,15 +544,26 @@ class ClientHandler(threading.Thread):
             self.server.kick(user["username"], "account locked by Sysadmin")
         return {}
 
+    def h_admin_approve(self, msg):
+        user = self._target_user(msg)
+        if user["approved"]:
+            raise RequestError("account is already approved")
+        self.server.db.set_approved(user["id"])
+        self.server.audit.log("ACCOUNT_APPROVED", user["username"], self.ip,
+                              f"by sysadmin {self.username}")
+        # online clients refresh their contact list on a presence event
+        self.server.broadcast_to_peers(self, "PRESENCE", username=user["username"], online=False)
+        return {}
+
     def h_admin_kick(self, msg):
-        user = self._target(msg)
+        user = self._target_user(msg)
         if not self.server.kick(user["username"], "disconnected by Sysadmin"):
             raise RequestError("user is not online")
         self.server.audit.log("USER_KICKED", user["username"], self.ip, f"by {self.username}")
         return {}
 
     def h_admin_force_rotate(self, msg):
-        user = self._target(msg)
+        user = self._target_user(msg)
         if user["role"] not in config.CLIENT_ROLES:
             raise RequestError("only client keys can be rotated")
         if not self.server.push_to(user["username"], "FORCE_ROTATE", reason="requested by Sysadmin"):

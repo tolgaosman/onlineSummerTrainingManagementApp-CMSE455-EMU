@@ -34,6 +34,7 @@ def env(tmp_path_factory):
     evaluator, e_events = make_client("evaluator")
     student.register("alice", "StudentPass1", "student")
     evaluator.register("drsmith", "EvaluatorPass1", "evaluator")
+    server.db.set_approved(server.db.get_user("drsmith")["id"])
     student.login("alice", "StudentPass1")
     evaluator.login("drsmith", "EvaluatorPass1")
     yield {"server": server, "root": root, "student": student, "evaluator": evaluator,
@@ -176,6 +177,65 @@ def test_bruteforce_lockout(env):
         c.request("LOGIN", username="drsmith", password="EvaluatorPass1")
     server.db.set_locked(server.db.get_user("drsmith")["id"], False)
     c.close()
+
+
+def test_evaluator_needs_sysadmin_approval(env):
+    server, student = env["server"], env["student"]
+    pending = ClientCore("127.0.0.1", server.port, env["root"] / "pc_pending", auto_rotate=False)
+    pending.connect()
+    assert pending.register("impostor", "ImpostorPass1", "evaluator") is False
+    with pytest.raises(RemoteError, match="approval"):
+        pending.login("impostor", "ImpostorPass1")
+    assert "impostor" not in [p["username"] for p in student.list_peers()]
+    with pytest.raises(RemoteError, match="unknown peer"):
+        student.conn.request("GET_SESSIONS", peer="impostor")
+    with pytest.raises(RemoteError, match="sysadmin"):
+        student.conn.request("ADMIN_APPROVE", username="impostor")
+    admin = Connection("127.0.0.1", server.port, env["root"] / "admin_known.json")
+    admin.connect()
+    admin.request("LOGIN", username="admin", password="AdminPass123")
+    admin.request("ADMIN_APPROVE", username="impostor")
+    pending.login("impostor", "ImpostorPass1")
+    assert "impostor" in [p["username"] for p in student.list_peers()]
+    admin.close()
+    pending.close()
+
+
+def test_sysadmin_user_actions(env):
+    server = env["server"]
+    admin = Connection("127.0.0.1", server.port, env["root"] / "admin_known.json")
+    admin.connect()
+    admin.request("LOGIN", username="admin", password="AdminPass123")
+    events = queue.Queue()
+    core = ClientCore("127.0.0.1", server.port, env["root"] / "pc_target",
+                      on_event=lambda n, d: events.put((n, d)), auto_rotate=False)
+    core.connect()
+    core.register("carol", "StudentPass3", "student")
+    core.login("carol", "StudentPass3")
+
+    admin.request("ADMIN_FORCE_ROTATE", username="carol")
+    wait_event(events, "KEYS_ROTATED_SELF")
+    assert core.key_version == 2
+    admin.request("ADMIN_KICK", username="carol")
+    wait_event(events, "DISCONNECTED")
+
+    admin.request("ADMIN_LOCK", username="carol", locked=True)
+    c = Connection("127.0.0.1", server.port, env["root"] / "pc_target_known.json")
+    c.connect()
+    with pytest.raises(RemoteError, match="locked"):
+        c.request("LOGIN", username="carol", password="StudentPass3")
+    admin.request("ADMIN_LOCK", username="carol", locked=False)
+    assert c.request("LOGIN", username="carol", password="StudentPass3")["role"] == "student"
+    with pytest.raises(RemoteError, match="your own account"):
+        admin.request("ADMIN_LOCK", username="admin")
+    c.close()
+
+    version = admin.request("ADMIN_ROTATE_SERVER_KEY", timeout=60)["version"]
+    again = Connection("127.0.0.1", server.port, env["root"] / "pc_target_known.json")
+    again.connect()                       # old key is pinned; accepted through the key chain
+    assert again.server_key_version == version == 2
+    again.close()
+    admin.close()
 
 
 def test_audit_log_tamper_evident(env):

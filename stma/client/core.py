@@ -132,18 +132,22 @@ class ClientCore:
         self.conn.close()
 
     # ============================================================ accounts
-    def register(self, username: str, password: str, role: str) -> None:
+    def register(self, username: str, password: str, role: str) -> bool:
+        """Create an account. Returns False if it still needs Sysadmin approval."""
         self._sec("Generating RSA-2048 encryption + signing key pairs (version 1)...")
         enc, sig = generate_rsa_keypair(), generate_rsa_keypair()
         record = key_record(username, 1, public_pem(enc), public_pem(sig), time.time())
         record_sig = sign_key_record(sig, record)          # self-signed: proof of possession
-        self.conn.request("REGISTER", username=username, password=password, role=role,
-                          record=record, record_sig=record_sig, timeout=60)
+        reply = self.conn.request("REGISTER", username=username, password=password, role=role,
+                                  record=record, record_sig=record_sig, timeout=60)
         store = KeyStore(self.base_dir / username, password)
         store.write_version(1, enc, sig)
         store.set_current(1)
         self._sec(f"Registered '{username}' as {role}; private keys saved encrypted in "
                   f"{store.dir}")
+        if not reply["approved"]:
+            self._sec("The account is waiting for Sysadmin approval")
+        return reply["approved"]
 
     def login(self, username: str, password: str) -> Dict[str, Any]:
         reply = self.conn.request("LOGIN", username=username, password=password, timeout=60)

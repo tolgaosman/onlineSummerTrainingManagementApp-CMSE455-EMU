@@ -162,17 +162,20 @@ class Dashboard(ttk.Frame):
         tab = ttk.Frame(nb, style="Panel.TFrame", padding=12)
         bar = ttk.Frame(tab, style="Panel.TFrame")
         bar.pack(fill="x", pady=(0, 8))
-        for text, cmd in (("Refresh", self.refresh_users), ("Lock account", lambda: self.lock(True)),
+        for text, cmd in (("Refresh", self.refresh_users), ("Approve account", self.approve),
+                          ("Lock account", lambda: self.lock(True)),
                           ("Unlock account", lambda: self.lock(False)), ("Disconnect user", self.kick),
                           ("Force RSA key rotation", self.force_rotate)):
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 6))
         frame, self.user_tree = make_tree(tab, [
             ("user", "User", 130), ("role", "Role", 90), ("online", "Online", 70),
-            ("locked", "Locked", 70), ("failed", "Failed logins", 100),
+            ("approved", "Approved", 90), ("locked", "Locked", 70),
+            ("failed", "Failed logins", 100),
             ("kv", "RSA key ver.", 100), ("age", "Key age", 90),
             ("created", "Registered", 160), ("last", "Last login", 160)])
         self.user_tree.tag_configure("locked", foreground=BAD)
         self.user_tree.tag_configure("online", foreground=OK)
+        self.user_tree.tag_configure("pending", foreground=WARN)
         frame.pack(fill="both", expand=True)
         return tab
 
@@ -349,9 +352,11 @@ class Dashboard(ttk.Frame):
         def done(r):
             self.user_tree.delete(*self.user_tree.get_children())
             for u in r["users"]:
-                tag = "locked" if u["locked"] else "online" if u["online"] else ""
+                tag = "locked" if u["locked"] else "pending" if not u["approved"] \
+                    else "online" if u["online"] else ""
                 self.user_tree.insert("", "end", iid=u["username"], tags=(tag,), values=(
                     u["username"], u["role"], "yes" if u["online"] else "no",
+                    "yes" if u["approved"] else "PENDING",
                     "LOCKED" if u["locked"] else "no", u["failed_attempts"],
                     f"v{u['key_version']}" if u["key_version"] else "-",
                     fmt_duration(u["key_age"]), fmt_time(u["created_at"]),
@@ -407,6 +412,11 @@ class Dashboard(ttk.Frame):
         if user:
             self._action("ADMIN_LOCK", f"{user} {'locked' if locked else 'unlocked'}.",
                          username=user, locked=locked)
+
+    def approve(self) -> None:
+        user = self._selected_user()
+        if user:
+            self._action("ADMIN_APPROVE", f"{user} approved.", username=user)
 
     def kick(self) -> None:
         user = self._selected_user()

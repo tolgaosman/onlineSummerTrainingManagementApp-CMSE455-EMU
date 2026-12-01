@@ -1,9 +1,15 @@
 """Builds report/STMA_Report.docx (the CMPE455/CMSE456 term-project report).
 
     python report/tools/build_report.py
-Then open it in Word and press F9 (or let Word update fields) to refresh the outline.
+    powershell -ExecutionPolicy Bypass -File report/tools/finalize_report.ps1   (outline + PDF)
+
+Hand-made content is read from files, so that rebuilding never loses it:
+  report/cover.json               names shown on the cover page
+  report/screenshots/two_pc/*.png screenshots of the test on separate computers
+Never type these into the .docx itself.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -19,6 +25,16 @@ REPORT = ROOT / "report"
 DIAG = REPORT / "diagrams"
 SHOTS = REPORT / "screenshots"
 OUT = REPORT / "STMA_Report.docx"
+COVER = REPORT / "cover.json"
+TWO_PC = SHOTS / "two_pc"
+TWO_PC_SHOTS = [
+    ("1_server.png", "computer 1 – server console and `ipconfig` showing its IP address"),
+    ("2_student.png", "computer 2 – Student client connected to the server IP, chat + upload"),
+    ("3_evaluator.png", "Evaluator client (another computer than the Student) verifying the "
+                        "report"),
+    ("4_connections.png", "Sysadmin console – Connections tab showing two different client IP "
+                          "addresses"),
+]
 
 NAVY = RGBColor(0x1F, 0x4E, 0x8C)
 GREY = RGBColor(0x55, 0x5F, 0x6D)
@@ -195,6 +211,13 @@ def placeholder(text):
     p.paragraph_format.space_after = Pt(10)
 
 
+def test_results():
+    """(file, test, result) rows of the captured pytest run."""
+    path = SHOTS / "pytest_output.txt"
+    out = path.read_text("utf-8") if path.exists() else ""
+    return re.findall(r"^stma/tests/(\w+)\.py::(\w+) (PASSED|FAILED)", out, re.M)
+
+
 def code_block(text, size=8.5, fill="F4F6FA"):
     p = doc.add_paragraph()
     para_shading(p, fill)
@@ -278,9 +301,11 @@ def cover():
       "periodic RSA key rotation and digital signatures", "center", 11.5, space_after=50)
     t = doc.add_table(rows=0, cols=2)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
-    rows = [("Team members", "[Name SURNAME – Student No]\n[Name SURNAME – Student No]"),
-            ("Lecturer", "[Lecturer name]"),
-            ("Lab assistants", "[Lab assistant name(s)]"),
+    info = json.loads(COVER.read_text("utf-8-sig"))
+    team = [m.strip() or "[Name SURNAME – Student No]" for m in info["team"]]
+    rows = [("Team members", "\n".join(team)),
+            ("Lecturer", info["lecturer"].strip() or "[Lecturer name]"),
+            ("Lab assistants", info["lab_assistants"].strip() or "[Lab assistant name(s)]"),
             ("Submission date", "21 December 2026"),
             ("City, Country", "Famagusta, North Cyprus")]
     for k, v in rows:
@@ -347,11 +372,12 @@ def s_description():
          "their online status · chat securely · **upload a Summer Training Report** · download, "
          "decrypt and verify the Evaluation Report · rotate own RSA keys · view security log and "
          "key fingerprints"],
-        ["Evaluator (Client)", "Register · log in · see students · chat securely and give "
+        ["Evaluator (Client)", "Register · wait for Sysadmin approval · log in · see students · chat securely and give "
          "feedback · download, decrypt and **verify the signature of a training report** · "
          "**upload the Evaluation Report** · rotate keys"],
         ["Sysadmin", "Log in to the console · monitor uptime, CPU/RAM, connections and traffic · "
-         "view users, failed logins, key versions and key ages · lock/unlock accounts · "
+         "view users, failed logins, key versions and key ages · **approve new Evaluator "
+         "accounts** · lock/unlock accounts · "
          "disconnect users · force a client key rotation · rotate the server key · browse the "
          "encrypted storage (ciphertext only) · read and verify the hash-chained audit log"],
     ], widths=[3.5, 13], caption="Actors and their use cases")
@@ -388,6 +414,8 @@ def s_description():
          "and after every rotation, private keys encrypted at rest"],
         ["Password guessing", "PBKDF2-HMAC-SHA256 (200 000 iterations, salt), account lock after "
          "5 failures, generic error messages"],
+        ["Impostor registering as an Evaluator", "A new Evaluator account cannot log in and is "
+         "invisible to students until the Sysadmin approves it"],
         ["Privilege abuse", "Server-side role checks (students cannot call Sysadmin functions or "
          "upload evaluation reports)"],
         ["Log tampering", "Hash-chained audit log with integrity verification"],
@@ -408,7 +436,7 @@ def s_tools():
         ["Synchronization", "threading (Thread, Lock, RLock, Event), queue.Queue",
          "Thread-per-connection server, thread-safe DB access, request/response matching"],
         ["Monitoring", "psutil", "CPU, memory and thread statistics for the Sysadmin"],
-        ["Testing", "pytest", "30 unit and integration tests"],
+        ["Testing", "pytest", f"{len(test_results())} unit and integration tests"],
         ["Packaging", "PyInstaller 6", "Stand-alone STMA_Server.exe, STMA_Client.exe, "
          "STMA_Sysadmin.exe"],
         ["Documentation", "python-docx, matplotlib, Pillow", "Report, diagrams and automated "
@@ -529,7 +557,8 @@ def s_architecture():
          "`OPEN_SESSION`, `GET_SESSIONS`, `SEND_MESSAGE`, `SEND_DOCUMENT`, `FETCH_DOCUMENT`, "
          "`HISTORY`, `LOGOUT`"],
         ["Client → Server (Sysadmin)", "`ADMIN_STATS`, `ADMIN_USERS`, `ADMIN_LOGS`, "
-         "`ADMIN_VERIFY_LOG`, `ADMIN_KEYS`, `ADMIN_STORAGE`, `ADMIN_LOCK`, `ADMIN_KICK`, "
+         "`ADMIN_VERIFY_LOG`, `ADMIN_KEYS`, `ADMIN_STORAGE`, `ADMIN_APPROVE`, `ADMIN_LOCK`, "
+         "`ADMIN_KICK`, "
          "`ADMIN_FORCE_ROTATE`, `ADMIN_ROTATE_SERVER_KEY`"],
         ["Server → Client (push events)", "`SESSION_KEY`, `MESSAGE`, `DOCUMENT`, "
          "`KEYS_ROTATED`, `PRESENCE`, `FORCE_ROTATE`, `KICKED`"],
@@ -545,7 +574,7 @@ def s_database():
     figure(DIAG / "er_diagram.png", "Entity-relationship diagram of the STMA database", 16.5)
     table(["Table", "Purpose", "Security-relevant columns"], [
         ["users", "Accounts of students, evaluators and sysadmins", "pwd_hash + salt + "
-         "iterations (PBKDF2), locked, failed_attempts"],
+         "iterations (PBKDF2), approved, locked, failed_attempts"],
         ["public_keys", "Versioned public keys of each client", "enc_pem, sig_pem, record_sig "
          "(rotation chain), registered_at / expires_at, status"],
         ["chat_sessions", "DES session keys between two users", "wrapped_initiator / "
@@ -578,6 +607,7 @@ def s_actors():
         ["Decrypt / verify received documents", "✔", "✔", "✖ (no keys)"],
         ["Rotate own RSA keys", "✔", "✔", "–"],
         ["Monitoring, users, audit log, storage", "✖", "✖", "✔"],
+        ["Approve Evaluator accounts", "✖", "✖", "✔"],
         ["Lock / kick users, force rotation", "✖", "✖", "✔"],
     ], widths=[6.5, 3.3, 3.3, 3.4], caption="Permission matrix (enforced by the server)")
     H("7.2 Sysadmin", 2)
@@ -586,11 +616,16 @@ def s_actors():
       "Sysadmin logins. The console (`admin_console.py`) polls the server every two seconds and "
       "has six tabs: **Overview** (uptime, online clients, CPU, RAM, messages, documents, "
       "sessions, logins, rotations, security alerts, traffic and a live CPU/RAM chart), "
-      "**Connections**, **Users** (lock, unlock, disconnect, force RSA rotation), **Keys** "
+      "**Connections**, **Users** (approve, lock, unlock, disconnect, force RSA rotation), "
+      "**Keys** "
       "(server key chain and all client key versions), **Encrypted storage** (stored documents "
       "and messages shown only as size, SHA-256 and the first bytes of ciphertext) and **Audit "
       "log** (colour-coded security and key events, and *Verify log integrity*). By design, "
       "the Sysadmin monitors the server but cannot read user content.")
+    J("Because anybody who can reach the server may send `REGISTER`, an account created with "
+      "the **Evaluator** role stays *pending*: it cannot log in, students do not see it and no "
+      "session can be opened with it until the Sysadmin selects it in the **Users** tab and "
+      "clicks **Approve account**. Student accounts are usable immediately.")
 
 
 def s_datastructures():
@@ -659,11 +694,13 @@ def s_algorithms():
                "  validate username/password/role; key size >= 2048; PKenc != PKsig\n"
                "  require PSS_Verify(rec.PKsig, rec, sig)          # proof of possession\n"
                "  (h, salt) <- PBKDF2_SHA256(password, random salt, 200000); store user + key v1\n"
+               "  approved <- (role != evaluator)      # the Sysadmin approves evaluators\n"
                "LOGIN (server):\n"
                "  if user unknown: compute dummy PBKDF2 (timing); fail with generic message\n"
                "  if locked: refuse\n"
                "  if not ConstantTimeEqual(PBKDF2(password, salt), h):\n"
                "       failed += 1; if failed >= 5: lock account; fail\n"
+               "  if not approved: refuse              # told only after a correct password\n"
                "  failed <- 0; return role, key version, key age, must_rotate = age >= MAX_KEY_AGE")
     H("9.2 DES session-key establishment", 2)
     code_block("ENSURE_SESSION(peer):\n"
@@ -748,7 +785,7 @@ def s_code(stats):
             ("stma/client/gui.py", "A3", "`LoginFrame`, `RegisterDialog`, `MainFrame`, "
              "`ClientApp`"),
             ("stma/admin/admin_console.py", "A4", "`LoginFrame`, `Dashboard`, `AdminApp`"),
-            ("stma/tests/*.py", "A5", "30 pytest test functions"),
+            ("stma/tests/*.py", "A5", f"{len(test_results())} pytest test functions"),
         ]], widths=[5.6, 1.4, 9.5], caption="Main modules and their code", font_size=8.5)
     J("**Separation of concerns.** All cryptography is in `common/` and `client/core.py`; the "
       "GUIs contain no cryptographic code, which made it possible to test the complete client "
@@ -769,12 +806,7 @@ def s_tests():
       "the GUIs were exercised in a full demonstration scenario whose screenshots are shown "
       "below.")
     H("11.1 Automated tests", 2)
-    results = []
-    out = (SHOTS / "pytest_output.txt").read_text("utf-8") if (SHOTS / "pytest_output.txt").exists() else ""
-    for line in out.splitlines():
-        m = re.match(r"stma/tests/(\w+)\.py::(\w+) (PASSED|FAILED)", line)
-        if m:
-            results.append(m.groups())
+    results = test_results()
     descr = {
         "test_des_roundtrip_and_random_iv": "DES encrypt/decrypt; same plaintext gives different ciphertext",
         "test_des_key_has_odd_parity": "Generated DES keys have correct parity bits",
@@ -805,16 +837,22 @@ def s_tests():
         "test_tampered_storage_detected": "Modified stored ciphertext detected by server",
         "test_sysadmin_monitoring_without_content": "Sysadmin statistics, storage view and log verification",
         "test_bruteforce_lockout": "Account locked after 5 wrong passwords",
+        "test_evaluator_needs_sysadmin_approval": "Pending evaluator cannot log in or be contacted; "
+                                                  "only the Sysadmin can approve",
+        "test_sysadmin_user_actions": "Force rotation, disconnect, lock, unlock and server key "
+                                      "rotation work",
         "test_audit_log_tamper_evident": "Editing an audit row breaks the hash chain",
     }
     rows = [[i + 1, f"{f}", descr.get(t, t), r] for i, (f, t, r) in enumerate(results)]
     table(["#", "File", "Test – what is checked", "Result"], rows, widths=[0.8, 3.2, 10.7, 1.8],
           font_size=8, caption="Automated test results (python -m pytest stma/tests -v)")
-    figure(SHOTS / "pytest.png", "Output of the automated test-suite: 30 tests passed", 16)
+    figure(SHOTS / "pytest.png", f"Output of the automated test-suite: "
+           f"{sum(r == 'PASSED' for _, _, r in results)} tests passed", 16)
     H("11.2 Demonstration scenario", 2)
     J("The scenario was run with the real server process and the real GUIs (screenshots were "
       "taken automatically by `report/tools/make_screenshots.py`): two students (alice, bob) and "
-      "two evaluators (drsmith, drlee) register; alice and drsmith chat; alice uploads her "
+      "two evaluators (drsmith, drlee) register; the Sysadmin approves drsmith while drlee "
+      "stays pending; alice and drsmith chat; alice uploads her "
       "Summer Training Report; alice's RSA keys are rotated; drsmith verifies the report, replies "
       "and uploads an Evaluation Report; an attacker tries four wrong logins and a student tries "
       "to call a Sysadmin function.")
@@ -834,13 +872,17 @@ def s_tests():
     figure(SHOTS / "admin_storage.png", "Sysadmin console – the storage contains only DES ciphertext", 16)
     figure(SHOTS / "admin_audit.png", "Sysadmin console – audit log with hash-chain verification", 16)
     H("11.3 Test on two separate computers", 2)
-    J("The same scenario was repeated with the server on computer 1 and the clients on "
-      "computers 2 and 3 connected to the same network, using the server's IP address in the "
-      "login window and port 5050 opened in the Windows firewall.")
-    placeholder("INSERT SCREENSHOT: computer 1 – server console and `ipconfig` showing its IP address")
-    placeholder("INSERT SCREENSHOT: computer 2 – Student client connected to the server IP, chat + upload")
-    placeholder("INSERT SCREENSHOT: computer 3 – Evaluator client verifying the report from computer 2")
-    placeholder("INSERT SCREENSHOT: Sysadmin console – Connections tab showing two different client IP addresses")
+    done = all((TWO_PC / name).exists() for name, _ in TWO_PC_SHOTS)
+    # never claim the test was run unless its screenshots are there
+    J(("The same scenario was repeated" if done else "Procedure: repeat the same scenario") +
+      " with the server on computer 1 and the clients on separate computers of the same network "
+      "(at least computer 2; the Evaluator may use computer 1 or a third one), using the "
+      "server's IP address in the login window and port 5050 opened in the Windows firewall.")
+    for name, caption in TWO_PC_SHOTS:
+        if (TWO_PC / name).exists():
+            figure(TWO_PC / name, caption[0].upper() + caption[1:], 16)
+        else:
+            placeholder(f"INSERT SCREENSHOT {name}: {caption}")
     H("11.4 Security test summary", 2)
     table(["Attack / misuse", "Expected", "Observed"], [
         ["Capture traffic with a sniffer", "Only ciphertext visible", "✔ password/text absent from frames"],
@@ -851,6 +893,7 @@ def s_tests():
         ["Forge a key rotation", "Rejected", "✔ INVALID key record signature"],
         ["Student uploads evaluation report", "Rejected", "✔ ACCESS_DENIED in audit log"],
         ["Student calls admin function", "Rejected", "✔ sysadmin privileges required"],
+        ["Unapproved evaluator logs in", "Rejected", "✔ waiting for Sysadmin approval"],
         ["Password brute force", "Account locked", "✔ locked after 5 attempts"],
         ["Edit the audit log in the DB", "Detected", "✔ chain broken at the edited entry"],
         ["Sysadmin reads documents", "Impossible", "✔ only ciphertext available"],
@@ -874,7 +917,8 @@ def s_install():
     numbered(["Run `STMA_Client.exe` (or `run_client.bat`, or `python -m stma.client`).",
               "Enter the server IP address and port; click **Register new account…**, choose "
               "Student or Evaluator and a password (min. 8 characters). Compare the server "
-              "fingerprint with the one shown on the server console and accept it.",
+              "fingerprint with the one shown on the server console and accept it. An Evaluator "
+              "account must then be approved by the Sysadmin (**Users** tab).",
               "Log in, select a contact and chat. Students click **Upload Summer Training "
               "Report…**; evaluators select the received document and click **Download · Decrypt "
               "· Verify signature · Save…**, then upload the **Evaluation Report**.",
@@ -883,7 +927,8 @@ def s_install():
               "keys are stored there)."])
     H("12.4 Sysadmin", 2)
     J("Run `STMA_Sysadmin.exe` (or `python -m stma.admin`), enter the server IP and the Sysadmin "
-      "credentials. Use the tabs to monitor the server; select a user in **Users** to lock, "
+      "credentials. Use the tabs to monitor the server; select a user in **Users** to "
+      "approve, lock, "
       "unlock, disconnect or force an RSA key rotation; click **Verify log integrity** in **Audit "
       "log**.")
     H("12.5 Configuration", 2)
@@ -912,7 +957,8 @@ def s_conclusion():
     J("Beyond the minimum requirements the system adds a protected transport channel with "
       "replay protection, server and peer key pinning, salted PBKDF2 password storage with "
       "account lock-out, encrypted private keys at rest, role enforcement on the server and an "
-      "automated test-suite of 30 tests, including active-attack scenarios.")
+      f"automated test-suite of {len(test_results())} tests, including active-attack "
+      "scenarios.")
     J("**Limitations and future work.** (1) DES was mandated by the task; a production version "
       "should use AES-256-GCM, which only requires changing `crypto_utils`. (2) Trust on first "
       "use could be replaced by certificates issued by a university CA. (3) The server still "

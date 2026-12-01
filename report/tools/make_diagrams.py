@@ -100,8 +100,9 @@ def er_diagram():
     fig, ax = canvas(13, 10)
     tables = {
         "users": (2, 50, ["PK id", "username (unique)", "role", "pwd_hash (PBKDF2)", "salt",
-                          "iterations", "locked", "failed_attempts", "created_at", "last_login"]),
-        "public_keys": (2, 4, ["PK id", "FK user_id → users", "version", "enc_pem", "sig_pem",
+                          "iterations", "approved", "locked", "failed_attempts",
+                          "created_at", "last_login"]),
+        "public_keys": (2, 1, ["PK id", "FK user_id → users", "version", "enc_pem", "sig_pem",
                                "enc_fp / sig_fp", "created_at", "registered_at", "expires_at",
                                "status", "record_sig"]),
         "chat_sessions": (46, 50, ["PK id (UUID)", "FK initiator_id → users",

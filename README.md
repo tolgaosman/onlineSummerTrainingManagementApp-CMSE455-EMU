@@ -19,6 +19,7 @@ A **Sysadmin** monitors the server.
 Additional protections:
 - An encrypted and authenticated transport channel (DES + HMAC-SHA256 + sequence numbers, so replayed or modified frames are rejected).
 - Server key pinning (TOFU).
+- New Evaluator accounts stay disabled until the Sysadmin approves them.
 - Passwords stored as PBKDF2 hashes, and an account locks after 5 failed logins.
 - Private keys on each client are encrypted with the user's password.
 - A hash-chained, tamper-evident audit log.
@@ -62,6 +63,7 @@ Ready-made Windows executables are built with `build_exe.bat` and go into `dist/
    - Enter the server's IP address.
    - Click **Register new account…** and choose Student or Evaluator.
    - Compare the fingerprint shown with the one on the server console, then log in.
+   - An Evaluator can log in only after the Sysadmin approves the account (**Users** tab → **Approve account**).
 3. **Sysadmin**: run `python -m stma.admin` (or `STMA_Sysadmin.exe`) on the server or any other computer, and log in with the Sysadmin account.
 
 Typical workflow:
@@ -89,13 +91,14 @@ A user's private keys are stored on the computer where they registered (`stma_da
 python -m pytest stma/tests -v
 ```
 
-There are 30 tests in three groups:
+There are 32 tests in three groups:
 - **Cryptographic primitives**: DES, RSA-OAEP, RSA-PSS, PBKDF2.
 - **Secure channel**: tampering, replay, reflection and wrong-key attacks are all rejected.
 - **End-to-end integration**: a real server with two clients that use separate data folders, to simulate two computers. These tests check:
   - chat and documents arrive with valid signatures;
   - the database and storage contain no plaintext;
-  - role enforcement;
+  - role enforcement and Evaluator approval;
+  - Sysadmin actions (approve, lock, disconnect, forced rotation);
   - history stays readable after key rotation;
   - forged key rotations are rejected;
   - tampered storage is detected;
@@ -106,6 +109,10 @@ There are 30 tests in three groups:
 ## Report
 
 - `report/STMA_Report.docx`: the term-project report.
+- `report/cover.json`: team members, lecturer and lab assistants shown on the cover.
+- `report/screenshots/two_pc/`: screenshots of the test on separate computers (`1_server.png`, `2_student.png`, `3_evaluator.png`, `4_connections.png`).
 - `python report/tools/make_screenshots.py`: re-runs a full demo and captures the screenshots.
 - `python report/tools/make_diagrams.py`: redraws the diagrams.
 - `python report/tools/build_report.py`: rebuilds the report.
+- `powershell -ExecutionPolicy Bypass -File report/tools/finalize_report.ps1`: updates the outline in Word and exports the PDF.
+- `python report/tools/make_submission.py`: packs the submission zip into `submission/`.

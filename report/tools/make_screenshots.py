@@ -114,6 +114,11 @@ def seed():
     smith = ClientCore("127.0.0.1", port, auto_rotate=False)
     smith.connect()
     smith.register("drsmith", "EvaluatorPass1", "evaluator")
+    sysadmin = Connection("127.0.0.1", port, DATA / "seed_known_servers.json")
+    sysadmin.connect()
+    sysadmin.request("LOGIN", username="admin", password="AdminPass123")
+    sysadmin.request("ADMIN_APPROVE", username="drsmith")     # drlee stays pending
+    sysadmin.close()
     smith.login("drsmith", "EvaluatorPass1")
     lee = ClientCore("127.0.0.1", port, auto_rotate=False)
     lee.connect()
