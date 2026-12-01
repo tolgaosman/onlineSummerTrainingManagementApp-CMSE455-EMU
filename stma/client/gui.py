@@ -200,6 +200,7 @@ class MainFrame(ttk.Frame):
         self.peer: Optional[str] = None
         self.peers: Dict[str, Dict[str, Any]] = {}
         self.docs: Dict[int, Dict[str, Any]] = {}
+        self.n_messages = self.n_verified = 0
         self._build()
         self.refresh_peers()
         self._tick()
@@ -331,7 +332,16 @@ class MainFrame(ttk.Frame):
         self.chat.configure(state="disabled")
         self.chat.see("end")
 
+    def update_summary(self) -> None:
+        """The line under the chat title: what has been received and verified."""
+        self.chat_sub.configure(
+            text=f"🔒 End-to-end DES encryption · {self.n_verified}/{self.n_messages} "
+                 f"messages signature-verified · {len(self.docs)} documents")
+
     def add_chat(self, m: Dict[str, Any]) -> None:
+        self.n_messages += 1
+        self.n_verified += bool(m["verified"])
+        self.update_summary()
         mine = m["sender"] == self.core.username
         self._append((f"{'You' if mine else m['sender']}  ", "me" if mine else "them"),
                      (fmt_time(m["ts"]) + "\n", "meta"))
@@ -433,6 +443,7 @@ class MainFrame(ttk.Frame):
         self._set_text(self.chat, "")
         self.doc_tree.delete(*self.doc_tree.get_children())
         self.docs.clear()
+        self.n_messages = self.n_verified = 0
 
         def done(hist):
             if self.peer != peer:
@@ -441,10 +452,7 @@ class MainFrame(ttk.Frame):
                 self.add_chat(m)
             for d in hist["documents"]:
                 self.add_document(d)
-            n_ok = sum(1 for m in hist["messages"] if m["verified"])
-            self.chat_sub.configure(
-                text=f"🔒 End-to-end DES encryption · {n_ok}/{len(hist['messages'])} "
-                     f"messages signature-verified · {len(hist['documents'])} documents")
+            self.update_summary()
             if peer in self.peers:
                 self.peer_tree.set(peer, "unread", "")
             self._set_chat_enabled(True)
@@ -470,6 +478,7 @@ class MainFrame(ttk.Frame):
                              values=(config.DOC_TYPE_LABEL.get(d["doc_type"], d["doc_type"]),
                                      "You" if d["sender"] == self.core.username else d["sender"],
                                      fmt_time(d["ts"]), status))
+        self.update_summary()
 
     def upload(self) -> None:
         if not self.peer:

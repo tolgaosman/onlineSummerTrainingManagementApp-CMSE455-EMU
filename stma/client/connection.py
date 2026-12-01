@@ -58,6 +58,7 @@ class Connection:
         self._pending: Dict[int, "queue.Queue"] = {}
         self._pending_lock = threading.Lock()
         self._closed = False
+        self._asked_user = False
 
     # ------------------------------------------------------------ handshake
     def _load_known(self) -> Dict[str, Any]:
@@ -74,6 +75,7 @@ class Connection:
         known = self._load_known()
         pinned = known.get(hp)
         if pinned is None:
+            self._asked_user = True
             if not self.trust_callback(hp, fp, True):
                 raise ServerTrustError("server key not trusted by user")
         elif pinned["pem"] != hello["pem"]:
@@ -81,9 +83,11 @@ class Connection:
             if pinned_versions:
                 self.on_info(f"Server key rotated v{pinned_versions[0]['version']} -> "
                              f"v{hello['key_version']} (rotation chain verified)")
-            elif not self.trust_callback(hp, fp, False):
-                raise ServerTrustError("SERVER KEY CHANGED and is not signed by the pinned key "
-                                       "- possible man-in-the-middle attack")
+            else:
+                self._asked_user = True
+                if not self.trust_callback(hp, fp, False):
+                    raise ServerTrustError("SERVER KEY CHANGED and is not signed by the pinned "
+                                           "key - possible man-in-the-middle attack")
         known[hp] = {"pem": hello["pem"], "version": hello["key_version"], "fingerprint": fp}
         self.known_servers.parent.mkdir(parents=True, exist_ok=True)
         self.known_servers.write_text(json.dumps(known, indent=2), "utf-8")
@@ -91,6 +95,19 @@ class Connection:
         self.server_key_version = hello["key_version"]
 
     def connect(self, timeout: float = 10) -> None:
+        self._asked_user = False
+        try:
+            self._handshake(timeout)
+        except (ConnectionClosed, OSError):
+            if not self._asked_user:
+                raise
+            # The server only waits SOCKET_TIMEOUT for the key exchange, and comparing a
+            # fingerprint can take longer. The accepted key is pinned now, so connecting
+            # again asks nothing.
+            self._handshake(timeout)
+        threading.Thread(target=self._receiver, daemon=True, name="receiver").start()
+
+    def _handshake(self, timeout: float) -> None:
         sock = socket.create_connection((self.host, self.port), timeout=timeout)
         try:
             client_nonce = random_bytes(16)
@@ -113,7 +130,6 @@ class Connection:
         except Exception:
             sock.close()
             raise
-        threading.Thread(target=self._receiver, daemon=True, name="receiver").start()
 
     # -------------------------------------------------------------- receive
     def _receiver(self) -> None:

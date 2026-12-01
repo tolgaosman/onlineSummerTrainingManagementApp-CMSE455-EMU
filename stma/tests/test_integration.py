@@ -9,6 +9,7 @@ import pytest
 
 from stma.client.connection import Connection, RemoteError
 from stma.client.core import ClientCore
+from stma.common import config
 from stma.server.server import STMAServer
 
 REPORT = b"%PDF-1.4\nSUMMER TRAINING REPORT - Confidential internship results\n" * 50
@@ -60,6 +61,23 @@ def test_peers_see_each_other(env):
     peers = env["student"].list_peers()
     assert [p["username"] for p in peers] == ["drsmith"]
     assert peers[0]["online"] is True
+
+
+def test_slow_fingerprint_confirmation(env, monkeypatch):
+    monkeypatch.setattr(config, "SOCKET_TIMEOUT", 1)     # the server gives up after 1 s
+    asked = []
+
+    def slow_user(host_port, fingerprint, first_time):
+        asked.append(fingerprint)
+        time.sleep(2.5)
+        return True
+
+    conn = Connection("127.0.0.1", env["server"].port, env["root"] / "slow_known.json",
+                      slow_user)
+    conn.connect()
+    assert conn.request("PING", timeout=10)["pong"]
+    assert len(asked) == 1                               # not asked again on the retry
+    conn.close()
 
 
 def test_chat_message_end_to_end(env):

@@ -361,7 +361,7 @@ def setup_header_footer(section):
     section.different_first_page_header_footer = True
     hp = section.header.paragraphs[0]
     hp.text = ""
-    r = hp.add_run("CMPE455 / CMSE456 Term Project – Online Summer Training Management Application")
+    r = hp.add_run("CMSE456 Term Project – Online Summer Training Management Application")
     r.font.size = Pt(8.5)
     r.font.color.rgb = GREY
     fp = section.footer.paragraphs[0]
@@ -382,8 +382,9 @@ def cover():
         P("")
     P("**EASTERN MEDITERRANEAN UNIVERSITY**", "center", 18, color=NAVY)
     P("Faculty of Engineering", "center", 13)
-    P("Department of Computer Engineering", "center", 13, space_after=30)
-    P("**CMPE455 / CMSE456**", "center", 14)
+    P("Department of Computer Engineering", "center", 13)
+    P("Software Engineering Program", "center", 13, space_after=30)
+    P("**CMSE456**", "center", 14)
     P("Fall Semester 2026 – 2027", "center", 12, space_after=40)
     P("**TERM PROJECT REPORT**", "center", 16, color=GREY)
     P("**Online Summer Training Management Application (STMA)**", "center", 20, color=NAVY)
@@ -397,7 +398,7 @@ def cover():
             ("Lecturer", info["lecturer"].strip() or "[Lecturer name]"),
             ("Lab assistants", info["lab_assistants"].strip() or "[Lab assistant name(s)]"),
             ("Submission date", "21 December 2026"),
-            ("City, Country", "Famagusta, North Cyprus")]
+            ("City, Country", "Nicosia, North Cyprus")]
     for k, v in rows:
         cells = t.add_row().cells
         cells[0].width, cells[1].width = Cm(4.5), Cm(9)
@@ -714,7 +715,9 @@ def s_architecture():
       "server key against its pinned copy (`known_servers.json`) and the signed key chain, sends "
       "a random 40-byte master secret encrypted with RSA-OAEP, and both sides derive the DES "
       "transport key and HMAC key from it and the two nonces. The first encrypted frame "
-      "(`HANDSHAKE_OK`) proves that the server owns the private key.")
+      "(`HANDSHAKE_OK`) proves that the server owns the private key. The server waits 30 s "
+      "for the key exchange; if the user needs longer to compare the fingerprint, the client "
+      "connects a second time with the key it has just pinned.")
     figure(DIAG / "sequence_handshake.png", "Transport handshake and login", 14.5)
     code_ref(("stma/client/connection.py", ["connect", "_check_server_key", "verify_server_chain"]),
              ("stma/server/server.py", ["_handshake"]),
@@ -1082,6 +1085,8 @@ def s_tests():
         "test_wrong_key_rejected": "Frame under another key rejected",
         "test_oversized_frame_rejected": "1 GB length prefix rejected (DoS protection)",
         "test_peers_see_each_other": "Student sees the online evaluator",
+        "test_slow_fingerprint_confirmation": "A user who confirms the fingerprint slowly is "
+                                              "still connected, without a second question",
         "test_chat_message_end_to_end": "Message arrives decrypted with valid signature",
         "test_document_exchange_and_signature": "Training and evaluation reports exchanged and verified",
         "test_server_stores_only_ciphertext": "DB and storage contain no plaintext, file name or password",
@@ -1156,20 +1161,39 @@ def s_tests():
     shot("admin_audit_tampered", "An audit row was edited in the database: verification reports "
                                  "the entry")
 
-    new_section(landscape=False)
+    page_break()
     H("11.4 Test on two separate computers", 2)
     done = two_pc_done()
     # never claim the test was run unless its screenshots are there
-    J(("The same scenario was repeated" if done else "Test set-up (screenshots to be added): "
-       "the same scenario") +
-      " with the server on computer 1 and the clients on separate computers of the same network "
-      "(at least computer 2; the Evaluator may use computer 1 or a third one), using the "
-      "server's IP address in the login window and port 5050 opened in the Windows firewall.")
-    for name, caption in TWO_PC_SHOTS:
+    if done:
+        J("The test was run with the executables on two physical computers. **Computer 1** ran "
+          "the server, the Evaluator client (drsmith) and the Sysadmin console; **computer 2** "
+          "ran only the Student client (tolgosman) and was connected to computer 1 over its "
+          "Wi-Fi hotspot (server address 192.168.137.1, student address 192.168.137.219). The "
+          "student registered on computer 2, sent a chat message and uploaded a 6.1 MB document "
+          "as the Summer Training Report. On computer 1 the evaluator replied, downloaded the "
+          "document, saw a valid signature and saved the decrypted file; its SHA-256 equals the "
+          "signed value. Both clients rotated their RSA keys during the test. (The clocks of "
+          "the two computers were set one hour apart, so times differ between the pictures.)")
+        J("**Faults found and fixed.** The test showed two faults in the client: the first "
+          "connection was dropped because confirming the server fingerprint took longer than "
+          "the server waited, and the line under the chat title did not update its count of "
+          "messages and documents. Both were corrected afterwards and checked on one computer "
+          "(a new automated test and a run of the real GUI). The screenshots could not be "
+          "taken again, because access to the second computer was difficult and limited in "
+          "time: the pictures below come from the version before the correction, so the old "
+          "counter is still visible in the Student and Evaluator windows.")
+    else:
+        J("Test set-up (screenshots to be added): the server on computer 1 and the clients on "
+          "separate computers of the same network (at least computer 2; the Evaluator may use "
+          "computer 1 or a third one), using the server's IP address in the login window and "
+          "port 5050 opened in the Windows firewall.")
+    for (name, caption), width in zip(TWO_PC_SHOTS, (24, 21, 22, 22)):
         if (TWO_PC / name).exists():
-            figure(TWO_PC / name, caption[0].upper() + caption[1:], 16)
+            figure(TWO_PC / name, caption[0].upper() + caption[1:], width)
         else:
             placeholder(f"INSERT SCREENSHOT {name}: {caption}")
+    new_section(landscape=False)
     H("11.5 Security test summary", 2)
     table(["Attack / misuse", "Expected", "Observed", "Checked by"], [
         ["Look for the password in a captured frame", "Only ciphertext", "✔ not found",

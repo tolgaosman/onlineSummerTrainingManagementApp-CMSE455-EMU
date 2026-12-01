@@ -92,7 +92,7 @@ A user's private keys are stored on the computer where they registered (`stma_da
 python -m pytest stma/tests -v
 ```
 
-There are 36 tests in four groups:
+There are 37 tests in four groups:
 - **Cryptographic primitives**: DES, RSA-OAEP, RSA-PSS, PBKDF2.
 - **Secure channel**: tampering, replay, reflection and wrong-key attacks are all rejected.
 - **End-to-end integration**: a real server with two clients that use separate data folders, to simulate two computers. These tests check:
