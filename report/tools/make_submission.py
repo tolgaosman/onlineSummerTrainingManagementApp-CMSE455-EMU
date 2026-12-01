@@ -18,7 +18,6 @@ OUT = ROOT / "submission" / "STMA_TermProject_CMPE455_CMSE456.zip"
 PATTERNS = [
     "README.md", "requirements.txt", "*.bat",
     "stma/**/*.py", "launchers/*.py",
-    "report/cover.json", "report/tools/*.py", "report/tools/*.ps1",
     "report/diagrams/*.png", "report/screenshots/**/*.png", "report/screenshots/*.txt",
     "report/STMA_Report.docx", "report/STMA_Report.pdf",
     "dist/STMA_Client.exe", "dist/STMA_Server.exe", "dist/STMA_Sysadmin.exe",

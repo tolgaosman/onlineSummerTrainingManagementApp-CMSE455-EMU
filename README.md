@@ -33,7 +33,7 @@ stma/server/   server (TCP + request handlers), database (SQLite), audit, server
 stma/client/   core (headless client logic), connection, keystore, gui (Tkinter), ui_common
 stma/admin/    admin_console (Tkinter Sysadmin dashboard)
 stma/tests/    pytest unit + integration tests
-report/        STMA_Report.docx, diagrams, screenshots, generator scripts
+report/        STMA_Report.docx, STMA_Report.pdf, diagrams, screenshots
 launchers/     entry points for PyInstaller
 ```
 
@@ -109,11 +109,6 @@ There are 37 tests in four groups:
 
 ## Report
 
-- `report/STMA_Report.docx`: the term-project report.
-- `report/cover.json`: team members, lecturer and lab assistants shown on the cover.
-- `report/screenshots/two_pc/`: screenshots of the test on separate computers (`1_server.png`, `2_student.png`, `3_evaluator.png`, `4_connections.png`).
-- `python report/tools/make_screenshots.py`: re-runs a full demo and captures the screenshots.
-- `python report/tools/make_diagrams.py`: redraws the diagrams.
-- `python report/tools/build_report.py`: rebuilds the report.
-- `powershell -ExecutionPolicy Bypass -File report/tools/finalize_report.ps1`: updates the outline in Word and exports the PDF.
-- `python report/tools/make_submission.py`: packs the submission zip into `submission/`.
+- `report/STMA_Report.docx` and `report/STMA_Report.pdf`: the term-project report.
+- `report/diagrams/`: architecture, protocol, ER, and sequence diagrams.
+- `report/screenshots/`: application screenshots, including `two_pc/` (`1_server.png`, `2_student.png`, `3_evaluator.png`, `4_connections.png`) from the two-computer test.

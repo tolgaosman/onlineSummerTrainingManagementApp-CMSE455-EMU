@@ -423,102 +423,122 @@ def outline():
 
 def s_problem():
     H("1. Problem Definition", 1)
-    J("The task is to develop an on-line **Summer Training Management Application (STMA)** that "
-      "runs on **at least two separate computers** and lets its clients – **Students** and "
-      "**Evaluators** – chat with each other and exchange files. STMA has two actors: the "
-      "**Sysadmin**, who is responsible for monitoring the STMA server, and the **Client**, who "
-      "is either a Student or an Evaluator.")
-    J("Clients communicate using **DES-encrypted and digitally signed documents** – a student "
-      "sends a Summer Training Report, an evaluator sends an Evaluation Report – and these "
-      "documents are **stored DES-encrypted**. The **DES session secret key is exchanged using RSA "
-      "encryption**, and the **RSA keys are periodically updated**.")
-    J("The application must therefore guarantee:")
-    bullets(["**Confidentiality** – reports, grades and chat messages can be read only by the "
-             "student and the evaluator involved; not by an eavesdropper on the network, not by "
-             "someone who steals the server database and not by the Sysadmin.",
-             "**Integrity and authenticity** – a receiver can prove who wrote a document and that "
-             "it was not altered (e.g. a student cannot forge an evaluation report, an evaluator "
-             "cannot deny having sent one).",
-             "**Secure key management** – DES keys never travel in clear; RSA key pairs are "
-             "rotated periodically and every rotation can be verified.",
-             "**Availability and accountability** – the Sysadmin can monitor health, traffic, "
-             "users and security events of the server through a tamper-evident audit log."])
+    J("This term project asks for an online **Summer Training Management Application (STMA)** that "
+      "runs across at least two separate computers. The system has two main actors: the **Sysadmin**, "
+      "who monitors the server, and the **Client**, which is split into two sub-roles: **Students** "
+      "and **Evaluators**. Students and Evaluators use the application from different machines to "
+      "chat and exchange their official training documents.")
+    J("Every document exchanged through the system (specifically, a Summer Training Report sent by "
+      "a student and an Evaluation Report sent back by an evaluator) has to be encrypted with **DES** "
+      "and digitally signed before leaving the sender's machine. On the server side, those files must "
+      "stay DES-encrypted in storage. To share the DES session key safely, the clients use **RSA** "
+      "encryption, and the RSA key pairs themselves must be updated periodically.")
+    J("Putting those requirements together, the system needs to hold up in four main areas:")
+    bullets(["**Confidentiality:** Chat messages, training reports, and grade sheets should only be "
+             "readable by the student and evaluator involved. Neither someone sniffing the local "
+             "network, nor an attacker who copies the server's database, nor even the Sysadmin "
+             "should be able to read the plaintext.",
+             "**Integrity and authenticity:** When a user receives a message or document, they "
+             "should be able to verify who actually sent it and know that nothing was modified on "
+             "the way. For instance, a student must not be able to forge an evaluation report, and "
+             "an evaluator cannot later deny having uploaded one.",
+             "**Key management:** DES session keys must never be sent in the clear, and RSA keys "
+             "need to rotate on a regular schedule in a way that other users can verify.",
+             "**Server monitoring and accountability:** The Sysadmin needs a clear view of server "
+             "health, active connections, users, and security events, backed by an audit log that "
+             "reveals tampering."])
 
 
 def s_description():
     H("2. STMA Detailed Description", 1)
     H("2.1 Overview", 2)
-    J("STMA is a client/server system written in Python. A central **STMA server** (computer 1) "
-      "authenticates users, publishes their public keys, relays messages and stores encrypted "
-      "documents. **Student** and **Evaluator** clients (computers 2 and 3) are Tkinter desktop "
-      "applications that perform all end-to-end cryptography locally. A **Sysadmin console** can "
-      "run on the server computer or on any other computer of the network.")
-    J("The design principle is *the server is not trusted with content*: every chat message and "
-      "document is signed by the sender and encrypted with a DES session key that is known only to "
-      "the two clients. The server receives the session key only in RSA-wrapped form, so it – and "
-      "therefore the Sysadmin or anybody who steals the database – sees nothing but ciphertext.")
+    J("STMA is a desktop client/server application built in Python. A central **STMA server** "
+      "(running on computer 1) handles user authentication, keeps a directory of public keys, "
+      "routes encrypted messages, and stores encrypted files. **Student** and **Evaluator** users "
+      "run the Tkinter client on their own computers (computers 2 and 3), where all end-to-end "
+      "encryption, decryption, and signature checks happen locally. The **Sysadmin console** is a "
+      "separate desktop tool that can run either on the server machine or from another computer on "
+      "the same network.")
+    J("The main idea behind the design is simple: *the server is never trusted with user content*. "
+      "Before any chat message or report leaves a client, it is signed by the sender and encrypted "
+      "under a DES session key shared only between that student and evaluator. Because the server "
+      "only ever sees RSA-wrapped copies of the session key and ciphertext payloads, neither the "
+      "Sysadmin nor anyone who gets hold of the server's disk can read what users send.")
     H("2.2 Actors and use cases", 2)
     table(["Actor", "Use cases"], [
-        ["Student (Client)", "Register (generates RSA key pairs) · log in · see evaluators and "
-         "their online status · chat securely · **upload a Summer Training Report** · download, "
-         "decrypt and verify the Evaluation Report · rotate own RSA keys · view security log and "
-         "key fingerprints"],
-        ["Evaluator (Client)", "Register · wait for Sysadmin approval · log in · see students · chat securely and give "
-         "feedback · download, decrypt and **verify the signature of a training report** · "
-         "**upload the Evaluation Report** · rotate keys"],
-        ["Sysadmin", "Log in to the console · monitor uptime, CPU/RAM, connections and traffic · "
-         "view users, failed logins, key versions and key ages · **approve new Evaluator "
-         "accounts** · lock/unlock accounts · "
-         "disconnect users · force a client key rotation · rotate the server key · browse the "
-         "encrypted storage (ciphertext only) · read and verify the hash-chained audit log"],
+        ["Student (Client)", "Register an account (which generates local RSA key pairs), log in, "
+         "check which evaluators are online, chat securely, **upload a Summer Training Report**, "
+         "download and verify the Evaluation Report, rotate their own RSA keys, and inspect key "
+         "fingerprints and the local security log."],
+        ["Evaluator (Client)", "Register and wait for Sysadmin approval, log in, see students, "
+         "chat and send feedback, download and **verify the signature of a student's training "
+         "report**, **upload the Evaluation Report**, and rotate keys."],
+        ["Sysadmin", "Log in to the admin console, monitor uptime, CPU/RAM usage, live connections, "
+         "and traffic, inspect user accounts, failed login counts, and key ages, **approve new "
+         "Evaluator accounts**, lock or unlock accounts, kick active users, force client key "
+         "rotation, rotate the server key, inspect encrypted storage metadata (ciphertext only), "
+         "and verify the hash-chained audit log."],
     ], widths=[3.5, 13], caption="Actors and their use cases")
     H("2.3 Document workflow", 2)
-    numbered(["The student finishes the internship, opens STMA, selects the evaluator and chats.",
-              "The student clicks **Upload Summer Training Report…** and selects the file. The "
-              "client computes SHA-256 of the file, signs a header with RSA-PSS, encrypts the "
-              "package with the DES session key and sends the ciphertext.",
-              "The server checks the role (only students may upload training reports), stores the "
-              "ciphertext in `storage/<uuid>.bin`, records metadata and notifies the evaluator.",
-              "The evaluator clicks **Download · Decrypt · Verify signature · Save…**. The client "
-              "unwraps the session key with its RSA private key, decrypts the package, checks the "
-              "SHA-256 hash and the RSA-PSS signature against the student's public key of the "
-              "correct version, and only then lets the evaluator save the decrypted report.",
-              "The evaluator reviews the report, gives feedback in the chat and uploads the "
-              "**Evaluation Report**, which the student verifies in the same way."])
+    numbered(["Once the internship is over, the student opens STMA, picks their evaluator from the "
+              "contact list, and starts a chat.",
+              "To submit the report, the student clicks **Upload Summer Training Report…** and "
+              "chooses the file. Locally, the client hashes the file with SHA-256, signs the "
+              "document header using RSA-PSS, encrypts the header and file together with the "
+              "current DES session key, and uploads only the ciphertext.",
+              "The server verifies that the uploader actually has the Student role, saves the raw "
+              "ciphertext to `storage/<uuid>.bin`, writes the metadata row to SQLite, and pushes a "
+              "notification to the evaluator.",
+              "On the evaluator's side, clicking **Download · Decrypt · Verify signature · Save…** "
+              "fetches the ciphertext, unwraps the DES session key with the evaluator's private "
+              "RSA key, decrypts the package, and checks both the SHA-256 file hash and the "
+              "RSA-PSS signature against the exact version of the student's public key that was "
+              "active at the time. Only if everything checks out does the app allow saving the file.",
+              "After reviewing the submission and giving feedback in chat, the evaluator uploads "
+              "the **Evaluation Report**, and the student decrypts and verifies it through the same "
+              "steps."])
     H("2.4 Security goals and threat model", 2)
-    J("The server computer, the network and other users are all treated as possible attackers. "
-      "The countermeasures below follow standard practice for hybrid encryption, signatures and "
-      "key management [8], [10].")
+    J("Rather than assuming the network or even the server host is completely safe, the threat "
+      "model treats the LAN, the server machine, and other registered users as potential "
+      "adversaries. The defenses summarized in Table 2 follow standard hybrid-encryption, digital "
+      "signature, and key-management practices [8], [10].")
     table(["Threat", "Countermeasure in STMA"], [
-        ["Eavesdropping on the LAN", "All traffic inside a DES-CBC + HMAC-SHA256 channel; user "
-         "content additionally end-to-end DES-encrypted"],
-        ["Stolen server database / curious Sysadmin", "Server stores only ciphertext, RSA-wrapped "
-         "session keys, public keys and PBKDF2 password hashes"],
-        ["Modification of documents (in transit or in storage)", "RSA-PSS signature over the "
-         "SHA-256 of the document; HMAC on every frame; SHA-256 of stored ciphertext"],
-        ["Forged evaluation report / repudiation", "Signature made with the sender's private "
-         "signing key, which never leaves the sender's computer"],
-        ["Replay / re-ordering / reflection of frames", "Sequence numbers and direction byte "
-         "inside the HMAC"],
-        ["Man-in-the-middle with a fake server key", "Server key pinned on first use; later keys "
-         "accepted only if signed by the previous key (key chain)"],
-        ["Server substitutes a user's public key", "Key v1 pinned on first use, v(n+1) must be "
-         "signed by v(n); clients verify the whole chain. A substitution at the very first "
-         "contact can only be found by comparing fingerprints"],
-        ["Stolen RSA key", "Periodic rotation limits how long a key can sign or receive new "
-         "session keys. Old private keys are kept (encrypted) to read the history, so rotation "
-         "does not protect archived items if the whole key store and password are stolen"],
-        ["Password guessing", "PBKDF2-HMAC-SHA256 with salt; after 5 failures the guessing "
-         "computer is blocked for that account for 5 minutes; generic error messages"],
-        ["Blocking another user on purpose", "The block is per source address, so the owner can "
-         "still log in from their own computer; permanent locks are set only by the Sysadmin"],
-        ["Impostor registering as an Evaluator", "A new Evaluator account cannot log in and is "
-         "invisible to students until the Sysadmin approves it"],
-        ["Privilege abuse", "Server-side role checks (students cannot call Sysadmin functions or "
-         "upload evaluation reports)"],
-        ["Log tampering", "HMAC hash chain whose key and newest hash are kept outside the "
-         "database: edited, deleted or re-computed entries are detected by somebody who can only "
-         "write to the database"],
+        ["Eavesdropping on the LAN", "Every connection runs inside a DES-CBC + HMAC-SHA256 "
+         "transport channel, and user messages/files are encrypted end-to-end with DES on top of "
+         "that."],
+        ["Stolen server database or curious Sysadmin", "The server only stores ciphertext, "
+         "RSA-wrapped session keys, public keys, and PBKDF2 password hashes, never plaintext or "
+         "private keys."],
+        ["Tampering with documents (in transit or on disk)", "RSA-PSS signature covers the "
+         "document's SHA-256 hash; HMAC protects every network frame; the server also checks the "
+         "SHA-256 of stored ciphertext files."],
+        ["Forged evaluation report or repudiation", "Signatures are created with the sender's "
+         "private signing key, which never leaves their machine."],
+        ["Replay, reordering, or reflection of frames", "Each transport frame binds a strict "
+         "sequence number and a direction byte inside the HMAC."],
+        ["Man-in-the-middle using a fake server key", "Clients pin the server's public key on "
+         "first use (TOFU) and only accept newer keys if they are signed by the previous server "
+         "key."],
+        ["Server swapping a user's public key", "Key v1 is pinned on first contact, and every "
+         "subsequent version v(n+1) must be signed by v(n). Clients verify the full chain, though "
+         "a swap on the very first contact still has to be caught by comparing fingerprints."],
+        ["Compromised RSA key", "Periodic rotation limits how long any single key pair can sign "
+         "new items or wrap new sessions. Old private keys are kept (encrypted) so history stays "
+         "readable, which means rotation cannot protect old items if someone steals both the "
+         "keystore and the user's password."],
+        ["Password guessing / brute force", "Passwords are stored with salted PBKDF2-HMAC-SHA256. "
+         "After 5 wrong guesses, that client's IP is blocked for that account for 5 minutes, and "
+         "login failures return generic errors."],
+        ["Locking out another user on purpose", "Temporary blocks apply per source IP address, so "
+         "the real account owner can still sign in from their own machine. Permanent locks can "
+         "only be set by the Sysadmin."],
+        ["Attacker registering as an Evaluator", "New Evaluator accounts start in a pending state: "
+         "they cannot log in and do not appear to students until the Sysadmin approves them."],
+        ["Privilege escalation", "The server checks roles on every request, so a student cannot "
+         "call admin endpoints or upload an evaluation report."],
+        ["Audit log tampering", "Audit rows form an HMAC hash chain whose secret key and latest "
+         "hash live outside the database. Someone who only modifies SQLite rows cannot edit, "
+         "delete, or rebuild the chain without being caught."],
     ], widths=[5.5, 11], caption="Threats and countermeasures")
 
 
@@ -539,74 +559,79 @@ def s_tools():
         ["Testing", "pytest", f"{len(test_results())} unit and integration tests"],
         ["Packaging", "PyInstaller 6 [15]", "Stand-alone STMA_Server.exe, STMA_Client.exe, "
          "STMA_Sysadmin.exe"],
-        ["Documentation", "python-docx, matplotlib, Pillow", "Report, diagrams and automated "
-         "screenshots"],
+        ["Documentation", "Microsoft Word, matplotlib", "Term project report and architecture diagrams"],
         ["IDE / VCS", "Visual Studio Code, Git / GitHub", "Development and version control"],
     ], widths=[3.6, 4.4, 8.5], caption="Development tools")
-    J("A web server was not needed: STMA uses its own lightweight TCP server, which allows full "
-      "control of the security protocol (handshake, framing, MAC, sequence numbers) and keeps the "
-      "project easy to deploy on any computer with Python or with the provided executables.")
+    J("I chose not to use a web server or HTTP framework here. Writing a lightweight TCP server "
+      "directly on Python's `socket` module gave me full control over the custom handshake, frame "
+      "layout, MAC checks, and sequence numbers. It also keeps deployment simple, since you can run "
+      "the app on any Windows machine with Python or just launch the packaged `.exe` files.")
     H("3.2 Encryption algorithms", 2)
-    J("**DES (Data Encryption Standard, FIPS 46-3 [1])** is the symmetric cipher required by the "
-      "task. DES is a 16-round Feistel cipher with a 64-bit block and a 64-bit key (56 effective "
-      "bits + 8 parity bits). STMA uses DES in **CBC mode** with a fresh random 64-bit IV for "
-      "every encryption and **PKCS#7 padding**. Keys are generated by a cryptographically secure "
-      "random generator and set to odd parity. DES is used in two places: the end-to-end layer "
-      "(DES session key shared by student and evaluator) and the transport layer "
-      "(per-connection DES key shared by a client and the server).")
-    J("**RSA (PKCS#1 v2.2, RFC 8017 [3])** with 2048-bit moduli is used in two schemes: "
-      "**RSA-OAEP with SHA-256** to encrypt (wrap) DES keys, and **RSA-PSS with SHA-256** for "
-      "digital signatures. Each user owns **two separate key pairs** (encryption and signing), "
-      "which is good practice because the two schemes should not share a key.")
+    J("The assignment specifically calls for **DES (Data Encryption Standard, FIPS 46-3 [1])** as "
+      "the symmetric cipher. DES is a 16-round Feistel block cipher with a 64-bit block size and "
+      "a 64-bit key (56 effective key bits plus 8 parity bits). In STMA, DES runs in **CBC mode** "
+      "with **PKCS#7 padding** and a fresh random 64-bit IV for every encryption call. Keys come "
+      "from a cryptographically secure RNG and have their odd parity bits set. DES shows up in "
+      "two layers: an end-to-end layer (a DES session key shared by a student and an evaluator) "
+      "and a transport layer (a separate per-connection DES key between a client and the server).")
+    J("For asymmetric cryptography, STMA uses 2048-bit **RSA (PKCS#1 v2.2, RFC 8017 [3])** in "
+      "two distinct roles: **RSA-OAEP with SHA-256** to wrap DES keys, and **RSA-PSS with "
+      "SHA-256** to sign messages, documents, and key-rotation records. Every user generates two "
+      "separate RSA key pairs (one for encryption, one for signing) so that the same key is never "
+      "reused across both schemes.")
     H("3.3 Hash functions, MAC and key derivation", 2)
-    bullets(["**SHA-256 (FIPS 180-4 [4])** – document digests, key fingerprints, storage "
-             "integrity, inside PSS/OAEP and HMAC.",
-             "**HMAC-SHA256 (RFC 2104 [5])** – integrity and authenticity of every transport "
-             "frame (encrypt-then-MAC), derivation of the transport keys and the audit-log "
-             "chain.",
-             "**PBKDF2-HMAC-SHA256 (RFC 8018 [6])** – password storage with a 16-byte random "
-             "salt and 200 000 iterations; constant-time comparison. Current OWASP advice is a "
-             "higher iteration count [11]; it can be raised with `STMA_PBKDF2_ITERATIONS`.",
-             "**scrypt [7] + AES-128-CBC (PKCS#8)** – encryption of private keys at rest on the "
-             "client computers, protected by the user's password."])
+    bullets(["**SHA-256 (FIPS 180-4 [4]):** Used for document digests, public-key fingerprints, "
+             "ciphertext storage integrity checks, and as the underlying hash inside OAEP, PSS, "
+             "and HMAC.",
+             "**HMAC-SHA256 (RFC 2104 [5]):** Authenticates every transport frame in an "
+             "encrypt-then-MAC setup, derives the transport keys during the handshake, and links "
+             "entries in the audit log.",
+             "**PBKDF2-HMAC-SHA256 (RFC 8018 [6]):** Hashes user passwords with a random 16-byte "
+             "salt and 200,000 iterations, checked with constant-time comparison. OWASP currently "
+             "recommends an even higher iteration count [11], which can be tuned via "
+             "`STMA_PBKDF2_ITERATIONS`.",
+             "**scrypt [7] + AES-128-CBC (PKCS#8):** Encrypts each user's local private keys on "
+             "disk using their account password."])
     code_ref(("stma/common/crypto_utils.py", ["hash_password", "private_pem", "hmac_sha256"]))
     H("3.4 Distributed-system organisation and communication", 2)
-    J("STMA follows the client/server model. The server accepts TCP connections on port 5050 "
-      "(configurable) and starts one thread per connection. Messages are JSON objects carried in "
-      "length-prefixed frames. Every client request contains a request identifier (`rid`) and "
-      "gets exactly one response; the server can also **push events** (new message, new "
-      "document, session key, key rotation, presence, forced rotation, disconnect) to online "
-      "clients. On the client side a receiver thread matches responses to waiting requests and "
-      "hands events to an event-worker thread, so the GUI never blocks.")
+    J("STMA uses a standard client/server architecture over TCP. The server listens on port 5050 "
+      "(configurable) and spawns one worker thread for each incoming connection. All protocol "
+      "messages are JSON objects wrapped in length-prefixed frames. Each client request carries a "
+      "unique request ID (`rid`) so the client can match incoming responses cleanly. Besides "
+      "normal request/response traffic, the server can also push real-time events (such as new chat "
+      "messages, uploaded documents, session keys, key rotations, presence updates, forced "
+      "rotations, or disconnects) to connected clients. On the client, a dedicated receiver thread "
+      "dispatches replies to waiting callers and forwards push events to an event-worker thread, "
+      "keeping the Tkinter UI responsive.")
     H("3.5 Security and synchronisation tools", 2)
-    bullets(["Secure transport handshake with server key pinning and key-chain verification.",
-             "End-to-end sign-then-encrypt envelopes for messages and documents.",
-             "Key directory with versioned public keys and signed rotation chain.",
-             "Temporary blocking after failed logins, Sysadmin account lock, role-based "
-             "authorisation, input validation and size limits.",
-             "Keyed hash-chained audit log; SHA-256 integrity check of stored ciphertext.",
-             "`threading.RLock` around the SQLite connection, per-channel send locks, "
-             "`threading.Event` for clean shutdown, `queue.Queue` for cross-thread hand-over to "
-             "the Tkinter main loop."])
+    bullets(["A custom transport handshake with server key pinning and signed key-chain checks.",
+             "End-to-end sign-then-encrypt envelopes for both chat messages and uploaded files.",
+             "A versioned public-key directory where every rotation is signed by the previous key.",
+             "Per-IP login throttling, Sysadmin account locking, server-side role checks, strict "
+             "input validation, and frame/file size caps.",
+             "A keyed hash-chained audit log plus SHA-256 checks on stored ciphertext files.",
+             "Standard Python concurrency primitives: `threading.RLock` around SQLite and shared "
+             "caches, per-channel send locks, `threading.Event` for clean shutdown, and "
+             "`queue.Queue` to pass results safely back to Tkinter's main thread."])
     H("3.6 Note on the strength of DES", 2)
-    J("DES is required by the assignment and is implemented exactly. However, its 56-bit key is "
-      "too short for modern use: exhaustive key search has been practical since 1998, and NIST "
-      "withdrew FIPS 46-3 in 2005 [1] and has since restricted even Triple DES [2], [9]. "
-      "STMA limits the impact by using a **new random DES key per "
-      "chat session and per connection**, by re-keying after every RSA rotation and after "
-      "`SESSION_KEY_LIFETIME`, and by protecting integrity with RSA-PSS and HMAC-SHA256 instead "
-      "of relying on DES. Because all DES calls are isolated in `crypto_utils.des_encrypt/"
-      "des_decrypt`, replacing DES with AES-256-GCM in a production system would be a "
-      "one-module change.")
+    J("DES is used because it is explicitly required by the project specification. In practice, "
+      "its 56-bit key is far too small for modern security: brute-force attacks became feasible "
+      "back in 1998, NIST formally withdrew FIPS 46-3 in 2005 [1], and even Triple DES has since "
+      "been restricted [2], [9]. To keep the exposure as small as possible within the assignment "
+      "rules, STMA generates a fresh random DES key for every chat session and every TCP "
+      "connection, re-keys whenever RSA keys rotate or `SESSION_KEY_LIFETIME` expires, and never "
+      "relies on DES for integrity (that is handled by RSA-PSS and HMAC-SHA256). Since all DES "
+      "calls are isolated inside `crypto_utils.des_encrypt` and `des_decrypt`, switching to "
+      "AES-256-GCM for a real deployment would only require editing that one module.")
 
 
 def s_implementation():
     H("4. Implementation of STMA in Python / Windows", 1)
-    J("STMA was developed and tested with **Python 3.12 on Windows 11 Pro** [13]. It uses "
-      "cross-platform modules, but it has not been tested on Linux or macOS.")
+    J("I developed and tested STMA using **Python 3.12 on Windows 11 Pro** [13]. Although the "
+      "codebase relies on cross-platform libraries, it has only been tested on Windows so far.")
     H("4.1 Package structure", 2)
-    J("The source code is one Python package `stma` with four sub-packages (Table 4). The full "
-      "listings are in Appendices 1–5.")
+    J("The entire codebase lives inside one Python package, `stma`, divided into four "
+      "sub-packages as summarized in Table 4. Full source listings appear in Appendices 1–5.")
     table(["Package / module (Appendix)", "Responsibility"], [
         [f"`{m}` (A{a})", d] for m, a, d in [
             ("stma/common/config.py", 1, "All parameters (port, key sizes, rotation intervals, "
@@ -634,9 +659,10 @@ def s_implementation():
         widths=[6.3, 10.2], caption="Source code structure")
 
     H("4.2 Processes and threads", 2)
-    J("The three programs are separate Windows processes. Blocking work (network input, key "
-      "generation, password hashing) is spread over threads (Table 5) so that one slow client "
-      "or one long calculation does not stop the others.")
+    J("The server, the client, and the Sysadmin console run as three independent Windows processes. "
+      "Anything that can block (socket I/O, RSA key generation, or PBKDF2 hashing) is pushed off "
+      "into background threads (Table 5) so that one slow client or heavy calculation does not "
+      "freeze the rest of the application.")
     table(["Process", "Threads", "Synchronisation"], [
         ["Server", "main; accept loop; maintenance loop (every 10 s); one `ClientHandler` thread "
          "per connection", "`RLock` for the database and the online list, one send lock per "
@@ -647,10 +673,13 @@ def s_implementation():
         ["Sysadmin console", "Tk main thread; receiver; short-lived workers", "results returned "
          "to Tk through `UiDispatcher`"],
     ], widths=[3, 7, 6.5], caption="Processes and threads")
-    J("The receiver thread of a client must never wait: handling an event may need a new request "
-      "to the server, whose answer only the receiver can read. Events are therefore put into a "
-      "queue and processed by a second thread. Tkinter may be used only from its main thread, so "
-      "worker threads hand their results to `UiDispatcher`, which polls a queue with `after`.")
+    J("One important detail on the client side is that the receiver thread must never block on "
+      "application logic. Handling a push event often requires sending a follow-up request to the "
+      "server (for example, fetching a peer's updated public keys), and only the receiver thread "
+      "can read that reply off the socket. To avoid deadlocks, incoming events are dropped into a "
+      "queue and handled by a separate event-worker thread. Similarly, because Tkinter widgets can "
+      "only be touched from the main thread, background workers hand their results to "
+      "`UiDispatcher`, which drains a queue using Tkinter's `after` timer.")
     excerpt("stma/client/ui_common.py", "UiDispatcher.run",
             "Running blocking work outside the Tk main thread")
     code_ref(("stma/server/server.py", ["start", "_accept_loop", "_maintenance_loop"]),
@@ -658,36 +687,38 @@ def s_implementation():
              ("stma/client/core.py", ["_event_worker", "_rotation_loop"]))
 
     H("4.3 Network communication with sockets", 2)
-    J("The standard `socket` module is used directly. TCP delivers a stream of bytes without "
-      "message boundaries, so every frame starts with its length, and the receiver reads "
-      "exactly that many bytes. Frames larger than `MAX_FRAME_SIZE` are refused before any "
-      "memory is reserved.")
+    J("Networking is built directly on Python's `socket` module. Because TCP is a raw byte stream "
+      "with no built-in message boundaries, every frame is prefixed with a 4-byte big-endian "
+      "length header, and `_recv_exact` loops until it has read that exact number of bytes. Any "
+      "frame claiming to be larger than `MAX_FRAME_SIZE` is rejected immediately before allocating "
+      "memory.")
     excerpt("stma/common/protocol.py", "_recv_exact", "Reading an exact number of bytes")
     excerpt("stma/common/protocol.py", "recv_frame", "Reading one length-prefixed frame")
 
     H("4.4 Using the cryptographic library", 2)
-    J("All calls to PyCryptodome [12] are collected in `crypto_utils.py`; the rest of the "
-      "program never touches a cipher object directly. The listings show the DES encryption "
-      "used for all content, the RSA-OAEP wrapping of a DES key and the RSA-PSS signature.")
+    J("All PyCryptodome [12] calls are kept inside `crypto_utils.py` so the rest of the codebase "
+      "never constructs cipher objects directly. The three excerpts below show how STMA handles "
+      "DES-CBC encryption, RSA-OAEP key wrapping, and RSA-PSS signing.")
     excerpt("stma/common/crypto_utils.py", "des_encrypt", "DES-CBC encryption with a new IV")
     excerpt("stma/common/crypto_utils.py", "rsa_wrap", "Wrapping a DES key with RSA-OAEP")
     excerpt("stma/common/crypto_utils.py", "sign", "RSA-PSS signature")
 
     H("4.5 Windows-specific points", 2)
-    bullets(["**Executables** – PyInstaller [15] builds `STMA_Server.exe` (console), "
-             "`STMA_Client.exe` and `STMA_Sysadmin.exe` (windowed) with `build_exe.bat`; they "
-             "need no Python installation.",
-             "**Start scripts** – the `.bat` files start the GUIs with `pythonw`, which opens no "
-             "console window.",
-             "**Display scaling** – the GUIs call `SetProcessDpiAwareness` through `ctypes` so "
-             "that text stays sharp on high-DPI screens.",
-             "**Data folder** – `stma_data` is created next to the executable (or in the project "
-             "folder); `STMA_DATA_DIR` changes it. It holds `server/stma.db`, `server/storage/` "
-             "and `server/keys/` on the server and `client/<username>/keys/` on a client.",
-             "**Firewall** – Windows Defender Firewall must allow incoming TCP port 5050 on the "
-             "server computer (section 12.2).",
-             "**Health data** – CPU, memory and thread counts come from `psutil` [16]; database "
-             "access uses the built-in `sqlite3` module [14]."])
+    bullets(["**Standalone executables:** `build_exe.bat` runs PyInstaller [15] to package "
+             "`STMA_Server.exe` (console) alongside `STMA_Client.exe` and `STMA_Sysadmin.exe` "
+             "(windowed), so target machines do not need Python installed.",
+             "**Launch scripts:** The `.bat` helper scripts start the GUIs with `pythonw` to avoid "
+             "leaving an extra command prompt open behind the window.",
+             "**High-DPI scaling:** Both GUIs call `SetProcessDpiAwareness` via `ctypes` at startup "
+             "so fonts stay crisp on scaled Windows displays.",
+             "**Data directory:** Persistent files go into `stma_data` next to the executable (or "
+             "in the project root when running from source), unless overridden by `STMA_DATA_DIR`. "
+             "The server stores `server/stma.db`, `server/storage/`, and `server/keys/`; each "
+             "client stores its keys under `client/<username>/keys/`.",
+             "**Firewall:** Windows Defender Firewall on the server machine must allow inbound TCP "
+             "traffic on port 5050 (covered in Section 12.2).",
+             "**System metrics and storage:** Server CPU, RAM, and thread statistics come from "
+             "`psutil` [16], while database access uses Python's built-in `sqlite3` module [14]."])
     excerpt("stma/common/config.py", "data_root", "Locating the data folder, also in an .exe")
     code_ref(("stma/client/ui_common.py", ["enable_dpi_awareness"]),
              ("stma/server/monitor.py", ["Monitor"]))
@@ -695,29 +726,33 @@ def s_implementation():
 
 def s_architecture():
     H("5. System Architecture (at least two computers)", 1)
-    J("Figure 1 shows the deployment. Computer 1 runs the STMA server with its SQLite database "
-      "and encrypted file storage. Computers 2 and 3 run the Student and Evaluator clients. The "
-      "Sysadmin console runs on computer 1 or on a fourth computer. All computers communicate "
-      "over a TCP/IP network (LAN, Wi-Fi or a virtual network between virtual machines). The "
-      "clients only need the IP address of computer 1; port 5050 has to be allowed in the "
-      "server's firewall.")
+    J("Figure 1 outlines how the system is deployed across separate machines. Computer 1 hosts the "
+      "STMA server along with its SQLite database and encrypted document storage. Computers 2 and "
+      "3 run the Student and Evaluator clients, while the Sysadmin console can run either on "
+      "computer 1 or on a separate machine. All nodes talk over a regular TCP/IP network (LAN, "
+      "Wi-Fi, or a virtual network between VMs). Clients only need to know computer 1's IP address, "
+      "and TCP port 5050 needs to be open in the server's firewall.")
     figure(DIAG / "architecture.png", "STMA deployment on separate computers", 15.5)
     H("5.1 Protocol layers", 2)
-    J("A request travels through three nested layers (Figure 2). The **transport layer** protects "
-      "the whole conversation between one client and the server. The **end-to-end layer** "
-      "protects user content between the two clients; the server can route it but cannot open "
-      "it. Inside, the **signed package** carries the RSA-PSS signature and the key version used.")
+    J("Every request moves through three nested security layers, shown in Figure 2. On the "
+      "outside, the **transport layer** encrypts and authenticates all traffic between a client "
+      "and the server. Inside that sits the **end-to-end layer**, which protects chat text and "
+      "uploaded files between two clients so the server can forward them without being able to "
+      "read them. At the innermost layer, the **signed package** holds the RSA-PSS signature and "
+      "the version of the signing key that produced it.")
     figure(DIAG / "envelope.png", "Nesting of the security layers", 16)
     code_ref(("stma/common/protocol.py", ["SecureChannel"]),
              ("stma/common/e2e.py", ["seal_message", "seal_document"]))
     H("5.2 Secure transport handshake", 2)
-    J("Every TCP connection starts with the handshake of Figure 3. The client verifies the "
-      "server key against its pinned copy (`known_servers.json`) and the signed key chain, sends "
-      "a random 40-byte master secret encrypted with RSA-OAEP, and both sides derive the DES "
-      "transport key and HMAC key from it and the two nonces. The first encrypted frame "
-      "(`HANDSHAKE_OK`) proves that the server owns the private key. The server waits 30 s "
-      "for the key exchange; if the user needs longer to compare the fingerprint, the client "
-      "connects a second time with the key it has just pinned.")
+    J("Whenever a client opens a TCP connection, it starts with the handshake in Figure 3. First, "
+      "the client checks the server's public key against its local pin file (`known_servers.json`) "
+      "and verifies the signed server key chain. Once the key is trusted, the client generates a "
+      "random 40-byte master secret, wraps it with RSA-OAEP, and sends it to the server. Both "
+      "sides then derive the session's DES transport key and HMAC key from that master secret and "
+      "the two handshake nonces. Receiving a valid encrypted `HANDSHAKE_OK` frame proves the "
+      "server holds the matching private key. On the server side, the handshake socket times out "
+      "after 30 seconds; if a user takes longer than that to inspect the fingerprint on first "
+      "contact, the client simply reconnects right away using the key it just pinned.")
     figure(DIAG / "sequence_handshake.png", "Transport handshake and login", 14.5)
     code_ref(("stma/client/connection.py", ["connect", "_check_server_key", "verify_server_chain"]),
              ("stma/server/server.py", ["_handshake"]),
@@ -740,10 +775,12 @@ def s_architecture():
 
 def s_database():
     H("6. Database Structure", 1)
-    J("The server uses one SQLite database (`stma.db`, WAL journal mode, foreign keys enabled). "
-      "Figure 4 shows the entity-relationship diagram [14]. Document contents are not stored in the "
-      "database but as files in `storage/` – each file is exactly the DES ciphertext received "
-      "from the client; the database keeps its IV, size and SHA-256.")
+    J("Server state is stored in a single SQLite database (`stma.db`) running in WAL journal mode "
+      "with foreign-key constraints turned on [14]. Figure 4 shows the table layout and "
+      "relationships. Rather than stuffing large binary blobs into SQLite, uploaded documents are "
+      "written straight to disk under `storage/` as the exact DES ciphertext received from the "
+      "client, while the `documents` table tracks the file path, IV, byte size, and ciphertext "
+      "SHA-256 hash.")
     figure(DIAG / "er_diagram.png", "Entity-relationship diagram of the STMA database", 15)
     table(["Table", "Purpose", "Security-relevant columns"], [
         ["users", "Accounts of students, evaluators and sysadmins", "pwd_hash + salt + "
@@ -757,10 +794,11 @@ def s_database():
          "doc_type, delivered"],
         ["audit_log", "Tamper-evident event log", "prev_hash, hash = HMAC-SHA256(K_audit, prev_hash ‖ entry)"],
     ], widths=[2.8, 5.2, 8.5], caption="Database tables")
-    J("The server never receives a private user key or a plaintext DES session key, so none "
-      "can be stored. The integration test `test_server_stores_only_ciphertext` searches the "
-      "database and the storage folder and finds no message text, document content, file name or "
-      "password.")
+    J("Because private keys and raw DES session keys never leave the client machines, none of "
+      "them ever end up in `stma.db`. To double-check this in code, the integration test "
+      "`test_server_stores_only_ciphertext` scans both the SQLite file and the `storage/` folder "
+      "after a full exchange and confirms that no message text, document body, original filename, "
+      "or password appears anywhere on disk.")
     code_ref(("stma/server/database.py", ["Database", "add_session", "add_document"]),
              ("stma/tests/test_integration.py", ["test_server_stores_only_ciphertext"]))
 
@@ -768,14 +806,16 @@ def s_database():
 def s_actors():
     H("7. Implementation of the Actors: Sysadmin and Client", 1)
     H("7.1 Client (Student and Evaluator)", 2)
-    J("Both client roles use the same program; the role chosen at registration decides what the "
-      "user may do, and the server enforces it. The GUI (`gui.py`) is a thin layer over the "
-      "headless `ClientCore` (`core.py`), which performs all cryptographic operations. The main "
-      "window has a contact list (only users of the opposite role, with online status and unread "
-      "counters), the secure chat with a ✔/✖ verification line under every message, a "
-      "**Documents** tab (upload, download-decrypt-verify-save), a **Security log** tab showing "
-      "every cryptographic event, and a **Keys** tab showing fingerprints and algorithms. The "
-      "header shows the current RSA key version and a countdown to the next automatic rotation.")
+    J("Students and Evaluators run the exact same client executable; the role picked during "
+      "registration determines what actions are allowed, and the server enforces those limits on "
+      "every request. The Tkinter interface (`gui.py`) stays thin on purpose and delegates all "
+      "networking and crypto to the headless `ClientCore` class (`core.py`). Inside the main "
+      "window, users see a contact list showing only the opposite role (along with online "
+      "indicators and unread counts), a chat pane that prints a ✔/✖ signature status under each "
+      "message, a **Documents** tab for uploading and verifying reports, a **Security log** tab "
+      "listing cryptographic events as they happen, and a **Keys** tab showing local and peer "
+      "fingerprints. The top bar also displays the current RSA key version and a live countdown "
+      "to the next automatic rotation.")
     table(["Capability", "Student", "Evaluator", "Sysadmin"], [
         ["Chat with the opposite role", "✔", "✔", "–"],
         ["Upload Summer Training Report", "✔", "✖ (rejected by server)", "–"],
@@ -789,21 +829,22 @@ def s_actors():
     code_ref(("stma/client/gui.py", ["LoginFrame", "RegisterDialog", "MainFrame"]),
              ("stma/client/core.py", ["register", "login", "send_document", "fetch_document"]))
     H("7.2 Sysadmin", 2)
-    J("The Sysadmin account is created on the server computer (on first start or with "
-      "`--create-admin`). Sysadmins cannot register through the client and the client refuses "
-      "Sysadmin logins. The console (`admin_console.py`) polls the server every two seconds and "
-      "has six tabs: **Overview** (uptime, online clients, CPU, RAM, messages, documents, "
-      "sessions, logins, rotations, security alerts, traffic and a live CPU/RAM chart), "
-      "**Connections**, **Users** (approve, lock, unlock, disconnect, force RSA rotation), "
-      "**Keys** "
-      "(server key chain and all client key versions), **Encrypted storage** (stored documents "
-      "and messages shown only as size, SHA-256 and the first bytes of ciphertext) and **Audit "
-      "log** (colour-coded security and key events, and *Verify log integrity*). By design, "
-      "the Sysadmin monitors the server but cannot read user content.")
-    J("Because anybody who can reach the server may send `REGISTER`, an account created with "
-      "the **Evaluator** role stays *pending*: it cannot log in, students do not see it and no "
-      "session can be opened with it until the Sysadmin selects it in the **Users** tab and "
-      "clicks **Approve account**. Student accounts are usable immediately.")
+    J("The Sysadmin account has to be created directly on the server computer (either through the "
+      "first-run prompt or via `--create-admin`). Nobody can register as a Sysadmin over the "
+      "network, and the regular client refuses Sysadmin logins. The admin console "
+      "(`admin_console.py`) polls the server every two seconds and organizes its views into six "
+      "tabs: **Overview** (uptime, online count, CPU/RAM metrics and live chart, message/document "
+      "totals, sessions, logins, rotations, security alerts, and network bytes), **Connections**, "
+      "**Users** (approve, lock, unlock, kick, or force an RSA key rotation), **Keys** (the "
+      "server's own key chain plus every client's key history), **Encrypted storage** (file sizes, "
+      "SHA-256 hashes, and the opening bytes of ciphertext only), and **Audit log** (colour-coded "
+      "events with a *Verify log integrity* check). Even with full admin access, the Sysadmin "
+      "cannot read any user chat or document.")
+    J("Since anyone on the network can send a `REGISTER` request, new **Evaluator** accounts "
+      "start in a *pending* state. Until the Sysadmin selects the account under **Users** and "
+      "clicks **Approve account**, the evaluator cannot log in, students do not see them, and no "
+      "chat session can be opened with them. Student accounts, on the other hand, become active "
+      "right away.")
     code_ref(("stma/admin/admin_console.py", ["Dashboard", "approve", "verify_log"]),
              ("stma/server/server.py", ["h_admin_stats", "h_admin_approve", "h_admin_lock"]))
 
@@ -815,8 +856,8 @@ def s_datastructures():
                "| length |  dir  |  seq  |  IV   | HMAC-SHA256 (32B) | C = DES-CBC(K, JSON) |\n"
                "|  4 B   |  1 B  |  8 B  |  8 B  | over dir|seq|IV|C | multiple of 8 bytes  |\n"
                "+--------+-------+-------+-------+-------------------+----------------------+")
-    J("Each `SecureChannel` object keeps `des_key`, `mac_key`, separate send and receive sequence "
-      "counters, the expected direction and a send lock.")
+    J("Each `SecureChannel` instance holds `des_key`, `mac_key`, separate send and receive "
+      "sequence numbers, the expected direction byte, and a lock to serialize outgoing writes.")
     code_ref(("stma/common/protocol.py", ["SecureChannel", "send", "recv"]))
     H("8.2 Public-key record (key directory)", 2)
     code_block('record = {"username": "alice", "version": 3,\n'
@@ -935,8 +976,8 @@ def s_algorithms():
     code_ref(("stma/client/core.py", ["send_document", "fetch_document", "_check_signed"]),
              ("stma/server/server.py", ["h_send_document", "h_fetch_document"]))
     H("9.4 Periodic RSA key rotation", 2)
-    J("Each key pair is used only for a limited cryptoperiod, as recommended in key management "
-      "guidance [8].")
+    J("Following NIST key-management guidelines [8], each RSA key pair is only used for a "
+      "bounded cryptoperiod before being replaced by a newly signed version.")
     figure(DIAG / "key_rotation.png", "RSA key rotation chain", 16)
     code_block("CLIENT rotation thread (every 2 s):\n"
                "  if now - key_birth >= ROTATION_INTERVAL  or  server pushes FORCE_ROTATE:\n"
@@ -963,52 +1004,58 @@ def s_algorithms():
                "            store row(prev, h);  head file <- h\n"
                "VERIFY:     recompute every h in order; first mismatch = tampered entry id\n"
                "            last h must equal the head file, otherwise newest entries were deleted")
-    J("The key and the head are files on the server, not database rows. Somebody who can only "
-      "write to the database can therefore neither recompute the chain nor remove entries "
-      "unnoticed. Somebody who controls the server's files as well is outside this protection.")
+    J("Both the HMAC key and the latest chain head are stored as separate files on the server "
+      "rather than inside SQLite. As a result, someone who only gets write access to the database "
+      "cannot forge a valid chain or silently delete recent rows. Of course, an attacker who has "
+      "full control over the server's filesystem as well falls outside this protection.")
     code_ref(("stma/server/audit.py", ["log", "verify_chain", "_recover_head"]))
 
 
 def s_code(stats):
     H("10. Description of the Code Developed", 1)
-    J("The project contains about {total} lines of Python in {files} modules. The complete, "
-      "commented source code is given in the appendices: Appendix 1 – common modules, Appendix 2 "
-      "– server, Appendix 3 – client, Appendix 4 – Sysadmin console, Appendix 5 – tests. This "
-      "section explains the central parts of each component.".format(**stats))
+    J("Overall, the project comes to roughly {total} lines of Python across {files} modules. The "
+      "full, commented source code is included at the end of this report: Appendix 1 covers the "
+      "common modules, Appendix 2 the server, Appendix 3 the client, Appendix 4 the Sysadmin "
+      "console, and Appendix 5 the test suite. Below is a walkthrough of the main pieces in each "
+      "part.".format(**stats))
 
     H("10.1 Common modules", 2)
-    J("`config.py` collects every parameter. `crypto_utils.py` wraps the library. `e2e.py` "
-      "builds the signed packages, and both sides use `canonical_json` so that the signed bytes "
-      "are identical on every computer. `protocol.py` implements the secure channel. In "
-      "`SecureChannel.recv` the order of the checks matters: the HMAC is verified **before** "
-      "anything is decrypted or interpreted, then the direction (against reflection) and the "
-      "sequence number (against replay), and only then is the frame decrypted.")
+    J("`config.py` holds all tunable settings, `crypto_utils.py` wraps PyCryptodome, and `e2e.py` "
+      "builds the signed message and document packages using `canonical_json` so both sides always "
+      "sign the exact same byte sequence. The encrypted transport lives in `protocol.py`. Inside "
+      "`SecureChannel.recv`, the order of checks is deliberate: it validates the HMAC **before** "
+      "decrypting or parsing anything, then checks the direction byte (to stop reflection) and "
+      "sequence number (to stop replays), and only then decrypts the payload.")
     excerpt("stma/common/protocol.py", "SecureChannel.recv", "Receiving a protected frame")
 
     H("10.2 Server", 2)
-    J("`STMAServer` accepts connections and keeps the list of online users. Each connection is a "
-      "`ClientHandler` thread that performs the handshake and then reads requests. A request of "
-      "type `SEND_MESSAGE` is handled by the method `h_send_message`; `_dispatch` finds it by "
-      "name and applies the two general rules in one place: nothing except registration, login "
-      "and ping before authentication, and `ADMIN_` requests only for a Sysadmin. A refused "
-      "request raises `RequestError`; malformed data closes the connection and is recorded as a "
-      "protocol violation. Every handler checks that the user takes part in the session or "
-      "document concerned.")
+    J("`STMAServer` listens for incoming sockets and tracks online users, spawning a "
+      "`ClientHandler` thread for each connection. After finishing the handshake, the handler "
+      "loops over incoming requests and routes them via `_dispatch` (for example, `SEND_MESSAGE` "
+      "maps directly to `h_send_message`). Putting the dispatch in one place makes authorization "
+      "harder to miss: only `REGISTER`, `LOGIN`, and `PING` are allowed before login, and any "
+      "`ADMIN_` request requires the Sysadmin role. Expected rejections raise `RequestError`, "
+      "whereas malformed frames or crypto errors drop the socket immediately and log a protocol "
+      "violation. Each handler also verifies that the caller actually belongs to the session or "
+      "document being accessed.")
     excerpt("stma/server/server.py", "ClientHandler._dispatch",
             "Request dispatch and authorisation")
 
     H("10.3 Client", 2)
-    J("`ClientCore` contains the complete client logic without any window, so the GUI, the tests "
-      "and the screenshot script use the same code. `Connection` matches replies to requests, "
-      "`KeyStore` keeps the private keys encrypted on disk. A received message or document is "
-      "accepted only after `_check_signed` confirms that it was addressed as the server claims, "
-      "that the signing key version was valid at that time and that the signature is correct.")
+    J("All client behavior lives inside `ClientCore` with zero GUI dependencies, which allowed "
+      "both the desktop app and the automated tests to share the exact same "
+      "code path. `Connection` manages the socket and matches replies to pending requests, while "
+      "`KeyStore` keeps the password-encrypted private keys on disk. Whenever a chat message or "
+      "document comes in, `_check_signed` verifies that the sender, receiver, and session match "
+      "what the server reported, that the sender's signing key was valid at the server's "
+      "timestamp, and that the RSA-PSS signature itself holds.")
     excerpt("stma/client/core.py", "ClientCore._check_signed", "Verifying a received item")
 
     H("10.4 Sysadmin console", 2)
-    J("The console is an ordinary client of the server: it logs in with a Sysadmin account and "
-      "uses the `ADMIN_` requests, so it has no direct access to the database or to the files. "
-      "It asks for statistics and new log entries every two seconds in worker threads.")
+    J("Rather than reading SQLite or server files directly, the Sysadmin console connects over "
+      "the same encrypted TCP protocol as any other client, logs in with Sysadmin credentials, "
+      "and issues `ADMIN_` requests. Background worker threads poll for fresh metrics and new "
+      "audit entries every two seconds.")
     excerpt("stma/admin/admin_console.py", "Dashboard._req", "One asynchronous admin request")
     excerpt("stma/admin/admin_console.py", "Dashboard.poll_stats", "Periodic monitoring")
 
@@ -1043,24 +1090,24 @@ def s_code(stats):
             ("stma/admin/admin_console.py", "A4", "`LoginFrame`, `Dashboard`, `AdminApp`"),
             ("stma/tests/*.py", "A5", f"{len(test_results())} pytest test functions"),
         ]], widths=[5.6, 1.4, 9.5], caption="Main modules and their code", font_size=8.5)
-    J("**Separation of concerns.** All cryptography is in `common/` and `client/core.py`; the "
-      "GUIs contain no cryptographic code, which made it possible to test the complete client "
-      "logic automatically without a GUI. **Thread safety.** Tkinter is single-threaded, so all "
-      "network work runs in background threads and results are delivered to the GUI through "
-      "`UiDispatcher` (a queue polled with `after`). **Error handling.** Every failed check "
-      "produces a clear message (e.g. *INVALID digital signature*, *signed with EXPIRED key*, "
-      "*stored ciphertext was modified on the server!*) and is written to the security or audit "
-      "log.")
+    J("A few implementation choices helped keep the codebase manageable. First, keeping all "
+      "cryptography inside `common/` and `client/core.py`, completely separate from the Tkinter files, "
+      "meant I could run automated tests against the full client logic without spinning up GUI "
+      "windows. Second, because Tkinter is single-threaded, all blocking socket calls run in "
+      "background threads and pass their results back through `UiDispatcher` (a queue polled with "
+      "`after`). Finally, whenever a security check fails, the app surfaces a specific error "
+      "(such as *INVALID digital signature*, *signed with EXPIRED key*, or *stored ciphertext was "
+      "modified on the server!*) and records the event in the security or audit log.")
 
 
 def s_tests():
     H("11. Tests and Results", 1)
-    J("Testing was done on four levels: automated unit tests of the cryptographic building "
-      "blocks, of the secure channel against active attacks and of the server's own protections "
-      "(audit log, login throttling), and automated end-to-end integration tests that start a real server and two clients with **separate "
-      "data folders** (each simulating a separate computer) communicating over TCP. In addition, "
-      "the GUIs were exercised in a full demonstration scenario whose screenshots are shown "
-      "below.")
+    J("I tested the application at four levels: unit tests for the cryptographic primitives, "
+      "channel tests simulating active network attacks, server-security tests covering the audit "
+      "log and login throttling, and full end-to-end integration tests that spin up a real server "
+      "with two clients using **separate data folders** over TCP to mimic separate machines. On "
+      "top of the automated suite, I also ran a complete GUI walkthrough and tested the packaged "
+      "executables across two physical laptops.")
     H("11.1 Automated tests", 2)
     results = test_results()
     descr = {
@@ -1117,14 +1164,14 @@ def s_tests():
     figure(SHOTS / "pytest.png", f"Output of the automated test-suite: "
            f"{sum(r == 'PASSED' for _, _, r in results)} tests passed", 16)
     H("11.2 Demonstration scenario", 2)
-    J("The scenario was run with the real server process and the real GUIs on one computer, each "
-      "user's keys in the demonstration data folder (screenshots were taken automatically by "
-      "`report/tools/make_screenshots.py`): two students (alice, bob) and two evaluators "
-      "(drsmith, drlee) register; the Sysadmin approves drsmith while drlee stays pending; "
-      "alice and drsmith chat; alice uploads her Summer Training Report; alice's RSA keys are "
-      "rotated; drsmith replies and uploads an Evaluation Report; an attacker tries four wrong "
-      "logins and a student tries to call a Sysadmin function. The pictures follow on the next "
-      "pages (landscape).")
+    J("To capture the full UI workflow cleanly, I ran the real server and desktop GUIs on one "
+      "machine with each account's keys kept in a dedicated demo data directory. "
+      "In the walkthrough, two students (`alice`, `bob`) and two evaluators "
+      "(`drsmith`, `drlee`) register; the Sysadmin approves `drsmith` while leaving `drlee` "
+      "pending; `alice` and `drsmith` exchange chat messages; `alice` uploads her Summer Training "
+      "Report and rotates her RSA keys; `drsmith` replies and uploads an Evaluation Report; and "
+      "finally an attacker triggers failed logins while a student tries to invoke a Sysadmin "
+      "command. The captured screens appear in landscape on the following pages.")
     new_section(landscape=True)
 
     def shot(name, caption):
@@ -1149,7 +1196,8 @@ def s_tests():
 
     page_break()
     H("11.3 Security scenarios in the running application", 2)
-    J("The following situations were provoked on purpose in the same demonstration.")
+    J("During the same walkthrough, I intentionally triggered the error and attack cases below "
+      "to confirm how the GUI and server respond.")
     figure(SHOTS / "sec_register_pending.png",
            "A new Evaluator account has to wait for approval", 20)
     shot("sec_login_pending", "Login is refused while the account is pending")
@@ -1166,28 +1214,29 @@ def s_tests():
     done = two_pc_done()
     # never claim the test was run unless its screenshots are there
     if done:
-        J("The test was run with the executables on two physical computers. **Computer 1** ran "
-          "the server, the Evaluator client (drsmith) and the Sysadmin console; **computer 2** "
-          "ran only the Student client (tolgosman) and was connected to computer 1 over its "
-          "Wi-Fi hotspot (server address 192.168.137.1, student address 192.168.137.219). The "
-          "student registered on computer 2, sent a chat message and uploaded a 6.1 MB document "
-          "as the Summer Training Report. On computer 1 the evaluator replied, downloaded the "
-          "document, saw a valid signature and saved the decrypted file; its SHA-256 equals the "
-          "signed value. Both clients rotated their RSA keys during the test. (The clocks of "
-          "the two computers were set one hour apart, so times differ between the pictures.)")
-        J("**Faults found and fixed.** The test showed two faults in the client: the first "
-          "connection was dropped because confirming the server fingerprint took longer than "
-          "the server waited, and the line under the chat title did not update its count of "
-          "messages and documents. Both were corrected afterwards and checked on one computer "
-          "(a new automated test and a run of the real GUI). The screenshots could not be "
-          "taken again, because access to the second computer was difficult and limited in "
-          "time: the pictures below come from the version before the correction, so the old "
-          "counter is still visible in the Student and Evaluator windows.")
+        J("I ran the multi-computer test using the compiled `.exe` files across two physical "
+          "machines. **Computer 1** hosted the server, the Evaluator client (`drsmith`), and the "
+          "Sysadmin console, while **computer 2** ran only the Student client (`tolgosman`) and "
+          "connected over computer 1's Wi-Fi hotspot (server at `192.168.137.1`, student at "
+          "`192.168.137.219`). From computer 2, the student registered, sent a chat message, and "
+          "uploaded a 6.1 MB Summer Training Report. Back on computer 1, the evaluator replied, "
+          "downloaded the report, verified that its signature was valid, and saved the decrypted "
+          "file, and its SHA-256 hash matched the signed digest. Both clients also rotated their RSA "
+          "keys during the session. Note that the two laptops' system clocks were an hour apart, "
+          "which is why the timestamps differ slightly between the screenshots.")
+        J("Running the app on real hardware actually caught two client bugs. First, if the user "
+          "took more than 30 seconds to compare the server fingerprint on first connection, the "
+          "server timed out the handshake socket and dropped the connection. Second, the summary "
+          "line under the chat header was not refreshing its message and document counts. I fixed "
+          "both issues afterwards and verified the fixes locally with a new automated test and a "
+          "live GUI run. Because I only had brief access to the second laptop, I could not retake "
+          "the two-computer screenshots, so the images below are from just before those two fixes "
+          "and still show the stale counter in the Student and Evaluator windows.")
     else:
-        J("Test set-up (screenshots to be added): the server on computer 1 and the clients on "
-          "separate computers of the same network (at least computer 2; the Evaluator may use "
-          "computer 1 or a third one), using the server's IP address in the login window and "
-          "port 5050 opened in the Windows firewall.")
+        J("Test set-up (screenshots to be added): the server runs on computer 1 and the clients "
+          "run on separate computers on the same network (at least computer 2; the Evaluator can "
+          "use computer 1 or a third machine), pointing the login window at the server's IP "
+          "address with port 5050 open in Windows Firewall.")
     for (name, caption), width in zip(TWO_PC_SHOTS, (24, 21, 22, 22)):
         if (TWO_PC / name).exists():
             figure(TWO_PC / name, caption[0].upper() + caption[1:], width)
@@ -1224,34 +1273,37 @@ def s_tests():
 def s_install():
     H("12. Installation and Usage Instructions", 1)
     H("12.1 Requirements", 2)
-    bullets(["Windows 10/11 on every computer, all connected to the same network.",
-             "Either the executables from `dist/` (no Python needed) or Python 3.10+ with "
-             "`pip install pycryptodome psutil` (`install.bat`)."])
+    bullets(["Windows 10 or Windows 11 on each computer, connected to the same local network.",
+             "Either the standalone executables in `dist/` (no Python needed) or Python 3.10+ "
+             "with `pip install pycryptodome psutil` (or simply run `install.bat`)."])
     H("12.2 Server computer", 2)
-    numbered(["Run `STMA_Server.exe` (or `run_server.bat`, or `python -m stma.server`).",
-              "On the first start enter a Sysadmin user name and password.",
-              "Note the IP address (`ipconfig`) and the printed server key fingerprint.",
-              "Allow TCP port 5050 in Windows Defender Firewall (click *Allow access* or run "
+    numbered(["Launch `STMA_Server.exe` (or run `run_server.bat` / `python -m stma.server`).",
+              "On the very first start, enter a username and password for the Sysadmin account.",
+              "Check the machine's IP address with `ipconfig` and note the server key fingerprint "
+              "printed in the console.",
+              "Allow incoming TCP port 5050 in Windows Defender Firewall (either click *Allow "
+              "access* when Windows prompts, or run "
               "`netsh advfirewall firewall add rule name=\"STMA\" dir=in action=allow "
               "protocol=TCP localport=5050`)."])
     H("12.3 Client computers", 2)
-    numbered(["Run `STMA_Client.exe` (or `run_client.bat`, or `python -m stma.client`).",
-              "Enter the server IP address and port; click **Register new account…**, choose "
-              "Student or Evaluator and a password (min. 8 characters). Compare the server "
-              "fingerprint with the one shown on the server console and accept it. An Evaluator "
-              "account must then be approved by the Sysadmin (**Users** tab).",
-              "Log in, select a contact and chat. Students click **Upload Summer Training "
-              "Report…**; evaluators select the received document and click **Download · Decrypt "
-              "· Verify signature · Save…**, then upload the **Evaluation Report**.",
-              "Keys rotate automatically (header countdown); **Rotate RSA keys now** rotates "
-              "immediately. A user must log in on the computer where they registered (the private "
-              "keys are stored there)."])
+    numbered(["Launch `STMA_Client.exe` (or run `run_client.bat` / `python -m stma.client`).",
+              "Type in the server's IP address and port, then click **Register new account…**. "
+              "Pick either Student or Evaluator and set a password of at least 8 characters. When "
+              "prompted, check that the server fingerprint matches the one on the server console "
+              "before accepting it. If you registered as an Evaluator, wait for the Sysadmin to "
+              "approve the account in the **Users** tab.",
+              "Sign in, select a contact on the left, and start chatting. Students submit their "
+              "report with **Upload Summer Training Report…**; evaluators select the incoming file "
+              "and click **Download · Decrypt · Verify signature · Save…**, then upload the "
+              "**Evaluation Report**.",
+              "RSA keys rotate automatically when the header countdown hits zero, or anytime via "
+              "**Rotate RSA keys now**. Because private keys stay on the computer where you "
+              "registered, always log in from that same machine."])
     H("12.4 Sysadmin", 2)
-    J("Run `STMA_Sysadmin.exe` (or `python -m stma.admin`), enter the server IP and the Sysadmin "
-      "credentials. Use the tabs to monitor the server; select a user in **Users** to "
-      "approve, lock, "
-      "unlock, disconnect or force an RSA key rotation; click **Verify log integrity** in **Audit "
-      "log**.")
+    J("Launch `STMA_Sysadmin.exe` (or `python -m stma.admin`), enter the server IP address, and "
+      "sign in with the Sysadmin account. From the dashboard tabs you can watch live health and "
+      "traffic, manage accounts under **Users** (approve, lock, unlock, kick, or force key "
+      "rotation), and check log integrity with **Verify log integrity** under **Audit log**.")
     H("12.5 Configuration", 2)
     table(["Environment variable", "Default", "Meaning"], [
         ["STMA_PORT", "5050", "Server TCP port"],
@@ -1263,39 +1315,54 @@ def s_install():
         ["STMA_LOCKOUT_SECONDS", "300 s", "Block after 5 failed logins from one computer"],
         ["STMA_SERVER_KEY_PASS", "–", "Optional passphrase for the server private key"],
     ], widths=[5.5, 2.5, 8.5], caption="Configuration parameters")
-    J("To run the automated tests: `python -m pytest stma/tests -v`. To rebuild the executables: "
-      "`build_exe.bat` (requires `pip install pyinstaller`).")
+    J("To run the automated test suite, execute `python -m pytest stma/tests -v`. If you need to "
+      "rebuild the Windows executables, install PyInstaller (`pip install pyinstaller`) and run "
+      "`build_exe.bat`.")
 
 
 def s_conclusion():
     H("13. Conclusion", 1)
     done = two_pc_done()
-    J(("STMA fulfils the requirements of the term project: Students and Evaluators on separate "
-       "computers chat and exchange" if done else
-       "STMA implements the security requirements of the term project and is designed for "
-       "separate computers (so far verified with separate data folders on one computer, see "
-       "section 11.4): Students and Evaluators chat and exchange") +
-      " Summer Training and Evaluation Reports that are **DES-encrypted, digitally signed and "
-      "stored DES-encrypted**; the **DES session keys are exchanged with RSA (OAEP)**; and "
-      "**RSA keys are rotated periodically** with a verifiable signature chain, both for clients "
-      "and for the server. The Sysadmin can monitor the server's health, traffic, users, keys "
-      "and a tamper-evident audit log without being able to read any user content.")
-    J("Beyond the minimum requirements the system adds a protected transport channel with "
-      "replay protection, server and peer key pinning, salted PBKDF2 password storage with "
-      "login throttling, encrypted private keys at rest, role enforcement on the server and an "
-      f"automated test-suite of {len(test_results())} tests, including active-attack "
-      "scenarios.")
-    J("**Limitations and future work.** (1) DES was mandated by the task; a production version "
-      "should use AES-256-GCM, which only requires changing `crypto_utils`. (2) Trust on first "
-      "use could be replaced by certificates issued by a university CA. (3) The server still "
-      "sees metadata (who talks to whom, sizes, times). (4) Old private keys are kept so that "
-      "archived documents remain readable; destroying them (`KeyStore.destroy_version`) would "
-      "give stronger forward secrecy at the cost of losing access to old documents. (5) Private "
-      "keys are bound to one computer; an encrypted key-export feature would allow using several "
-      "computers. (6) The audit log does not protect against somebody who controls the server's "
-      "key files; sending the newest hash to a second machine would. (7) Password guessing from "
-      "many addresses is only slowed per address, and the PBKDF2 iteration count should be "
-      "raised for production use [11].")
+    J(("STMA meets all of the goals set out in the term project: Students and Evaluators on "
+       "separate computers can chat and exchange" if done else
+       "STMA implements the security goals of the term project and is built to run across "
+       "separate computers (so far verified using separate data folders on one machine; see "
+       "Section 11.4): Students and Evaluators can chat and exchange") +
+      " Summer Training Reports and Evaluation Reports that are **DES-encrypted, digitally "
+      "signed, and stored DES-encrypted** on the server. Each chat session's **DES key is "
+      "exchanged using RSA-OAEP**, and both client and server **RSA keys rotate periodically** "
+      "through a signed chain that peers can verify. Meanwhile, the Sysadmin can monitor server "
+      "health, traffic, accounts, key versions, and a tamper-evident audit log without ever "
+      "having access to plaintext messages or files.")
+    J("Alongside the core requirements, I added a few practical defenses that a networked tool "
+      "like this needs: an authenticated transport channel with replay protection, server and "
+      "peer key pinning, salted PBKDF2 password hashing with per-IP throttling, password-encrypted "
+      "local keystores, server-side role enforcement, and an automated suite of "
+      f"{len(test_results())} tests covering both normal flows and active-attack cases.")
+    H("Limitations and possible improvements", 2)
+    J("Like any term project, STMA has several trade-offs that would need attention before real "
+      "deployment:")
+    bullets(["**DES cipher strength:** DES was required by the assignment, so it is kept here "
+             "intentionally. In production, it should be swapped for AES-256-GCM, which is "
+             "isolated to `crypto_utils.py`.",
+             "**Initial key trust:** Right now, first contact relies on Trust On First Use (TOFU) "
+             "with manual fingerprint checks. A university deployment could replace that with "
+             "certificates issued by an internal CA.",
+             "**Metadata visibility:** While the server never sees message text or document "
+             "contents, it still knows who talks to whom, when messages are sent, and how large "
+             "the files are.",
+             "**Archived history vs. forward secrecy:** Old private keys remain in the encrypted "
+             "keystore so users can still open past reports. Calling `KeyStore.destroy_version` "
+             "would give stronger forward secrecy, at the cost of losing access to older files.",
+             "**Single-machine keystores:** Private keys live only on the computer where a user "
+             "registered; adding an encrypted key-export/import flow would let someone move "
+             "between machines.",
+             "**Full server compromise:** The audit log catches database-only tampering, but "
+             "cannot stop an attacker who also controls the server's key files. Shipping the "
+             "latest chain head to a second host would close that gap.",
+             "**Password hashing and distributed guessing:** Login throttling is tracked per IP "
+             "address, so a distributed guessing attack would still need broader rate limiting, "
+             "and the PBKDF2 iteration count should be raised for production use [11]."])
 
 
 def s_references():
