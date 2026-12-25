@@ -86,15 +86,11 @@ def main():
         server.terminate()
         server.wait(10)
         log_file.close()
-    render_text(start_up, OUT / "server_console.png",
-                "STMA server console (python -m stma.server)")
     tests = subprocess.run([PY, "-m", "pytest", "stma/tests", "-v", "-p", "no:cacheprovider"],
                            cwd=ROOT, capture_output=True, text=True,
                            env={k: v for k, v in env.items() if k != "STMA_DATA_DIR"})
     out = tests.stdout.replace(str(ROOT), ".")
     (OUT / "pytest_output.txt").write_text(out, "utf-8")
-    keep = [ln for ln in out.splitlines() if "::" in ln or "passed" in ln or "failed" in ln]
-    render_text("\n".join(keep), OUT / "pytest.png", "python -m pytest stma/tests -v")
 
 
 def online(user, pwd):

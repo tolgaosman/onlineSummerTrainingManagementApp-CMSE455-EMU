@@ -1161,8 +1161,8 @@ def s_tests():
     rows = [[i + 1, f"{f}", descr.get(t, t), r] for i, (f, t, r) in enumerate(results)]
     table(["#", "File", "Test – what is checked", "Result"], rows, widths=[0.8, 3.2, 10.7, 1.8],
           font_size=8, caption="Automated test results (python -m pytest stma/tests -v)")
-    figure(SHOTS / "pytest.png", f"Output of the automated test-suite: "
-           f"{sum(r == 'PASSED' for _, _, r in results)} tests passed", 16)
+    figure(SHOTS / "pytest_terminal.png", f"Output of the automated test-suite: "
+           f"{sum(r == 'PASSED' for _, _, r in results)} tests passed (PowerShell window)", 17)
     H("11.2 Demonstration scenario", 2)
     J("To capture the full UI workflow cleanly, I ran the real server and desktop GUIs on one "
       "machine with each account's keys kept in a dedicated demo data directory. "
@@ -1177,8 +1177,8 @@ def s_tests():
     def shot(name, caption):
         figure(SHOTS / f"{name}.png", caption, 23.5 if name.startswith("admin") else 22.5)
 
-    figure(SHOTS / "server_console.png", "Server console: start-up, fingerprint and audit events",
-           20)
+    figure(SHOTS / "server_console_real.png", "Server console (PowerShell): Sysadmin account created, "
+           "server started and its key fingerprint shown", 20)
     shot("student_login", "Client login window")
     shot("evaluator_document", "Evaluator: Summer Training Report downloaded, decrypted and "
                                "verified (signature VALID, SHA-256 shown)")
