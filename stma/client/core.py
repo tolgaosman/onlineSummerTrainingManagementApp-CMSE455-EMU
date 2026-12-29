@@ -35,6 +35,17 @@ class SecurityAlert(Exception):
     """A cryptographic check failed (invalid signature, key mismatch...)."""
 
 
+def _preview(value, n: int = 12) -> str:
+    """Short 'first..last characters' preview of a long value, for the live
+    demo (hex bytes, base64 blobs or text) - never the full secret."""
+    if isinstance(value, (bytes, bytearray)):
+        value = value.hex()
+    text = str(value)
+    if len(text) <= 2 * n:
+        return text
+    return f"{text[:n]}...{text[-n:]}"
+
+
 @dataclass
 class PeerKey:
     version: int
@@ -192,8 +203,11 @@ class ClientCore:
         with self._lock:
             old_version = self.key_version
             new_version = old_version + 1
-            _, old_sig = self.my_keys(old_version)
-            self._sec(f"Key rotation ({reason}): generating RSA key pairs v{new_version}...")
+            old_enc, old_sig = self.my_keys(old_version)
+            now = time.strftime('%H:%M:%S')
+            self._sec(f"[{self.username}] KEY ROTATION ({reason}) at {now}: "
+                      f"old v{old_version} enc fp={fingerprint(public_pem(old_enc))} "
+                      f"sig fp={fingerprint(public_pem(old_sig))} -> generating v{new_version}...")
             enc, sig = generate_rsa_keypair(), generate_rsa_keypair()
             record = key_record(self.username, new_version, public_pem(enc), public_pem(sig),
                                 time.time())
@@ -204,8 +218,11 @@ class ClientCore:
             self.keystore.set_current(new_version)
             self._key_born_local = time.time()
             self._active.clear()                 # new DES session keys will be negotiated
-            self._sec(f"RSA keys rotated v{old_version} -> v{new_version} "
-                      f"(enc fp {fingerprint(record['enc_pem'])}); old chat sessions closed")
+            self._sec(f"[{self.username}] KEY ROTATION complete at {time.strftime('%H:%M:%S')}: "
+                      f"v{old_version} -> v{new_version} new enc fp="
+                      f"{fingerprint(record['enc_pem'])} new sig fp="
+                      f"{fingerprint(record['sig_pem'])} (new keys signed by OLD sig key, chain "
+                      f"sig={_preview(record_sig)}); old chat sessions closed")
         self.on_event("KEYS_ROTATED_SELF", {"version": new_version})
         return new_version
 
@@ -297,9 +314,12 @@ class ClientCore:
                 s = ActiveSession(session_id, peer, des_key, self.key_version, peer_key.version)
                 self._active[peer] = s
                 self._session_keys[session_id] = des_key
-                self._sec(f"New DES session key with {peer} (session {session_id[:8]}), "
-                          f"wrapped with RSA-OAEP for {peer} v{peer_key.version} and "
-                          f"self v{self.key_version}, signed with RSA-PSS")
+                self._sec(f"[{self.username}] SESSION KEY created for {peer} "
+                          f"(session {session_id[:8]}) at {time.strftime('%H:%M:%S')}: "
+                          f"DES key(hex)={_preview(des_key)} | "
+                          f"RSA-OAEP(for {peer} v{peer_key.version})={_preview(wrapped_peer)} | "
+                          f"RSA-OAEP(for self v{self.key_version})={_preview(wrapped_self)} | "
+                          f"signed RSA-PSS with own v{self.key_version} signing key")
                 return s
         raise RemoteError("could not establish a session")
 
@@ -331,6 +351,10 @@ class ClientCore:
             key = rsa_unwrap(enc_priv, b64d(wrapped))
         except CryptoError:
             raise SecurityAlert("cannot unwrap session key")
+        self._sec(f"[{self.username}] SESSION KEY recovered from {initiator} "
+                  f"(session {sid[:8]}) at {time.strftime('%H:%M:%S')}: "
+                  f"RSA-OAEP(wrapped)={_preview(wrapped)} -> DES key(hex)={_preview(key)} "
+                  f"(must match the sender's DES key)")
         with self._lock:
             self._session_keys[sid] = key
         return key
@@ -355,9 +379,12 @@ class ClientCore:
             return False, f"signed with key v{sig_ver} before it existed"
         if valid_to and server_ts > valid_to + config.CLOCK_SKEW:
             return False, f"signed with EXPIRED key v{sig_ver}"
+        sig_fp = fingerprint(sig_pem)
         if not verify_inner(sig_pem, inner, signature):
-            return False, "INVALID digital signature"
-        return True, f"signature OK (RSA-PSS, {sender} key v{sig_ver})"
+            return False, (f"INVALID digital signature - sig={_preview(b64e(signature))} "
+                           f"checked with {sender} key v{sig_ver} fp={sig_fp}")
+        return True, (f"signature OK (RSA-PSS SHA-256) sig={_preview(b64e(signature))} "
+                     f"verified with {sender} key v{sig_ver} fp={sig_fp}")
 
     def _decrypt_message(self, m: Dict[str, Any], sessions: Dict[str, Dict]) -> Dict[str, Any]:
         item = {"id": m["id"], "sender": m["sender"], "receiver": m["receiver"], "ts": m["ts"],
@@ -368,6 +395,10 @@ class ClientCore:
             item["text"] = inner.get("text", "")
             item["verified"], item["status"] = self._check_signed(inner, signature, sig_ver, m,
                                                                   m["ts"])
+            self._sec(f"[{self.username}] CHAT received from {m['sender']} at "
+                      f"{time.strftime('%H:%M:%S')}: IV(hex)={_preview(m['iv'])} "
+                      f"ct(hex)={_preview(m['ct'])} -> plaintext={_preview(item['text'], 20)} "
+                      f"| {item['status']}")
         except (CryptoError, SecurityAlert, KeyStoreError, KeyError, ValueError) as exc:
             item["status"] = f"cannot decrypt: {exc}"
         return item
@@ -385,6 +416,10 @@ class ClientCore:
             try:
                 reply = self.conn.request("SEND_MESSAGE", session_id=s.session_id,
                                           iv=b64e(iv), ct=b64e(ct))
+                self._sec(f"[{self.username}] CHAT sent to {peer} at "
+                          f"{time.strftime('%H:%M:%S')}: plaintext={_preview(text, 20)} "
+                          f"-> DES-CBC IV(hex)={_preview(iv)} ct(hex)={_preview(ct)} "
+                          f"signed RSA-PSS v{self.key_version}")
                 return {**reply["message"], "text": text, "verified": True,
                         "status": "signed & DES-encrypted"}
             except RemoteError as exc:
@@ -407,9 +442,11 @@ class ClientCore:
                 reply = self.conn.request("SEND_DOCUMENT", session_id=s.session_id,
                                           doc_type=self.doc_type, iv=b64e(iv), ct=b64e(ct),
                                           timeout=120)
-                self._sec(f"Sent {config.DOC_TYPE_LABEL[self.doc_type]} '{filename}' "
-                          f"({len(data)} B, SHA-256 {inner['sha256'][:16]}...) signed with "
-                          f"RSA-PSS v{self.key_version}, DES-encrypted -> {len(ct)} B ciphertext")
+                self._sec(f"[{self.username}] DOCUMENT '{filename}' sent to {peer} at "
+                          f"{time.strftime('%H:%M:%S')}: plaintext(hex)={_preview(data)} "
+                          f"({len(data)} B, SHA-256={_preview(inner['sha256'])}) "
+                          f"-> DES-CBC IV(hex)={_preview(iv)} ct(hex)={_preview(ct)} "
+                          f"({len(ct)} B) signed RSA-PSS v{self.key_version}")
                 return reply["document"]
             except RemoteError as exc:
                 if attempt == 1 and "session expired" in str(exc):
@@ -448,7 +485,10 @@ class ClientCore:
                     inner, signature, sig_ver, d, d["ts"])
         except (CryptoError, SecurityAlert, KeyStoreError, KeyError, ValueError) as exc:
             result["status"] = f"cannot decrypt: {exc}"
-        self._sec(f"Document #{d['id']} from {d['sender']}: "
+        data_preview = _preview(result["data"]) if result["data"] is not None else "-"
+        self._sec(f"[{self.username}] DOCUMENT #{d['id']} from {d['sender']} opened at "
+                  f"{time.strftime('%H:%M:%S')}: DES-decrypted plaintext(hex)={data_preview} "
+                  f"SHA-256={_preview(result.get('sha256') or '-')} -> "
                   f"{'VERIFIED' if result['verified'] else 'REJECTED'} - {result['status']}")
         return result
 
