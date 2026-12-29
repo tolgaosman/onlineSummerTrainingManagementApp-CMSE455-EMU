@@ -19,7 +19,7 @@ PATTERNS = [
     "README.md", "requirements.txt", "*.bat",
     "stma/**/*.py", "launchers/*.py",
     "report/diagrams/*.png", "report/screenshots/**/*.png", "report/screenshots/*.txt",
-    "report/STMA_Report.docx", "report/STMA_Report.pdf",
+    "STMA_CMSE456_REPORT_20450216_TOLGAOSMANFALAY.docx",
     "dist/STMA_Client.exe", "dist/STMA_Server.exe", "dist/STMA_Sysadmin.exe",
 ]
 

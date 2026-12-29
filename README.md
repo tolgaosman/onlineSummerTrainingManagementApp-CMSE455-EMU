@@ -33,7 +33,8 @@ stma/server/   server (TCP + request handlers), database (SQLite), audit, server
 stma/client/   core (headless client logic), connection, keystore, gui (Tkinter), ui_common
 stma/admin/    admin_console (Tkinter Sysadmin dashboard)
 stma/tests/    pytest unit + integration tests
-report/        STMA_Report.docx, STMA_Report.pdf, diagrams, screenshots
+report/        diagrams, screenshots, report build scripts
+STMA_CMSE456_REPORT_20450216_TOLGAOSMANFALAY.docx   the term-project report (project root)
 launchers/     entry points for PyInstaller
 ```
 
@@ -109,6 +110,6 @@ There are 37 tests in four groups:
 
 ## Report
 
-- `report/STMA_Report.docx` and `report/STMA_Report.pdf`: the term-project report.
+- `STMA_CMSE456_REPORT_20450216_TOLGAOSMANFALAY.docx`: the term-project report.
 - `report/diagrams/`: architecture, protocol, ER, and sequence diagrams.
 - `report/screenshots/`: application screenshots, including `two_pc/` (`1_server.png`, `2_student.png`, `3_evaluator.png`, `4_connections.png`) from the two-computer test.

@@ -1,4 +1,4 @@
-"""Builds report/STMA_Report.docx (the CMPE455/CMSE456 term-project report).
+"""Builds STMA_CMSE456_REPORT_20450216_TOLGAOSMANFALAY.docx (in the project folder) (the CMPE455/CMSE456 term-project report).
 
     python report/tools/build_report.py
     powershell -ExecutionPolicy Bypass -File report/tools/finalize_report.ps1   (outline + PDF)
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "report"
 DIAG = REPORT / "diagrams"
 SHOTS = REPORT / "screenshots"
-OUT = REPORT / "STMA_Report.docx"
+OUT = ROOT / "STMA_CMSE456_REPORT_20450216_TOLGAOSMANFALAY.docx"
 COVER = REPORT / "cover.json"
 TWO_PC = SHOTS / "two_pc"
 TWO_PC_SHOTS = [
