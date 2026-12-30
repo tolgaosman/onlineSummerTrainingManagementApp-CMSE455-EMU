@@ -154,8 +154,10 @@ class ClientCore:
         store = KeyStore(self.base_dir / username, password)
         store.write_version(1, enc, sig)
         store.set_current(1)
-        self._sec(f"Registered '{username}' as {role}; private keys saved encrypted in "
-                  f"{store.dir}")
+        self._sec(f"[{username}] RSA KEYS v1 created at {time.strftime('%H:%M:%S')} ({role}): "
+                  f"enc fp={fingerprint(record['enc_pem'])} "
+                  f"sig fp={fingerprint(record['sig_pem'])}; "
+                  f"private keys saved encrypted in {store.dir}")
         if not reply["approved"]:
             self._sec("The account is waiting for Sysadmin approval")
         return reply["approved"]

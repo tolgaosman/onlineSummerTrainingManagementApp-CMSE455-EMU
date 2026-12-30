@@ -397,8 +397,11 @@ class ClientHandler(threading.Thread):
             raise RequestError("malformed ciphertext")
         mid = srv.db.add_message(s["id"], self.user["id"], receiver_id, iv, ct)
         srv.monitor.inc("messages_relayed")
+        ct_hex = ct.hex()
+        ct_prev = f"{ct_hex[:16]}...{ct_hex[-16:]}" if len(ct_hex) > 36 else ct_hex
         srv.audit.log("MESSAGE_RELAYED", self.username, self.ip,
-                      f"to={receiver['username']} id={mid} ct_bytes={len(ct)}")
+                      f"to={receiver['username']} id={mid} ct_bytes={len(ct)} "
+                      f"iv={iv.hex()} ct={ct_prev}")
         ts = srv.db.query_one("SELECT ts FROM messages WHERE id=?", (mid,))["ts"]
         event = {"id": mid, "session_id": s["id"], "sender": self.username,
                  "receiver": receiver["username"], "iv": msg["iv"], "ct": msg["ct"], "ts": ts}
@@ -430,9 +433,11 @@ class ClientHandler(threading.Thread):
         did = srv.db.add_document(doc_uuid, s["id"], self.user["id"], receiver_id, doc_type,
                                   path.name, iv, len(ct), ct_hash)
         srv.monitor.inc("documents_stored")
+        ct_hex = ct.hex()
+        ct_prev = f"{ct_hex[:16]}...{ct_hex[-16:]}" if len(ct_hex) > 36 else ct_hex
         srv.audit.log("DOCUMENT_STORED", self.username, self.ip,
                       f"to={receiver['username']} id={did} type={doc_type} "
-                      f"ct_bytes={len(ct)} ct_sha256={ct_hash[:16]}")
+                      f"ct_bytes={len(ct)} iv={iv.hex()} ct={ct_prev} ct_sha256={ct_hash[:16]}")
         row = srv.db.get_document(did)
         meta = {"id": did, "session_id": s["id"], "sender": self.username,
                 "receiver": receiver["username"], "doc_type": doc_type, "size": len(ct),
